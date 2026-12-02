@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
+import sys
 import unittest
 
 from mcp.client.stdio import stdio_client
@@ -245,4 +246,12 @@ class BrowserHttpTests(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--serve"]:
+        try:
+            with local_test_site() as (origin, _, _started):
+                print(origin + PREFIX + "start", flush=True)
+                threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+    else:
+        unittest.main()

@@ -1,6 +1,6 @@
 # v1.4.6 浏览器会话候选：运行与验收
 
-基线为 GitHub 正式版 v1.4.5 的提交 `9ced480f6404dbd81b591cdc51e4506eaa4b1d4c`。在本地候选提交 `6f0d909` 的基础上，继续在 `codex/v1.4.6-browser-session` 验收自建 HTTP 站点。包版本仍为 1.4.5。前期依据见 [调研记录](browser-v1.4.6-research.md)。
+基线为 GitHub 正式版 v1.4.5 的提交 `9ced480f6404dbd81b591cdc51e4506eaa4b1d4c`。在本地候选提交 `6f0d909` 的基础上，继续在 `codex/v1.4.6-browser-session` 验收自建 HTTP 站点。本页记录 59eb501 的 HTTP 验收，该提交的包版本为 1.4.5。后续安装产物与独占 Windows 操作见 [RC1 试用手册](browser-v1.4.6rc1-trial.md)。前期依据见 [调研记录](browser-v1.4.6-research.md)。
 
 ## 运行
 
