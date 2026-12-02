@@ -75,14 +75,29 @@ def initialize(bridge_port=None, register_ui=False):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config'],nargs='?',default='stdio')
+    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio'],nargs='?',default='stdio')
     parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--bridge-port',type=int)
     parser.add_argument('--register-ui',action='store_true')
     parser.add_argument('--client-name')
     parser.add_argument('--policy', choices=['local', 'human'], default=None,
                         help='Policy to include in generated MCP client configuration')
+    parser.add_argument('--browser-fixture', choices=('controls', 'secondary'),
+                        help='Explicitly select a fixed, offline browser session target')
     args=parser.parse_args()
+    if args.command == 'browser-stdio':
+        if args.browser_fixture is None:
+            parser.error('browser-stdio requires --browser-fixture')
+        try:
+            from computer_mcp.browser_session import run_stdio as run_browser
+            asyncio.run(run_browser(args.browser_fixture))
+        except ImportError as exc:
+            if exc.name != 'playwright':
+                raise
+            parser.exit(1, 'Install the icon-control[browser] extra for browser-stdio\n')
+        return 0
+    if args.browser_fixture is not None:
+        parser.error('--browser-fixture is only supported by browser-stdio')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
         from computer_mcp import policy

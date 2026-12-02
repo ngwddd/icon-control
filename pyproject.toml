@@ -21,6 +21,9 @@ dependencies = [
   "winrt-Windows.Storage.Streams>=3; sys_platform == 'win32'",
 ]
 
+[project.optional-dependencies]
+browser = ["playwright>=1.60,<2"]
+
 [project.scripts]
 icon-control = "computer_mcp.launcher:main"
 
