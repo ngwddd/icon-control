@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-browser = ["playwright>=1.60,<2"]
+browser = ["playwright>=1.60,<2", "httpx>=0.27,<1"]
 
 [project.scripts]
 icon-control = "computer_mcp.launcher:main"

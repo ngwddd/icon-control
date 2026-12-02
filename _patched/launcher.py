@@ -84,20 +84,27 @@ def main():
                         help='Policy to include in generated MCP client configuration')
     parser.add_argument('--browser-fixture', choices=('controls', 'secondary'),
                         help='Explicitly select a fixed, offline browser session target')
+    parser.add_argument('--browser-url',
+                        help='Explicitly authorize an opted-in loopback HTTP test site')
     args=parser.parse_args()
     if args.command == 'browser-stdio':
-        if args.browser_fixture is None:
-            parser.error('browser-stdio requires --browser-fixture')
+        if (args.browser_fixture is None) == (args.browser_url is None):
+            parser.error('browser-stdio requires --browser-fixture or --browser-url, exactly one')
+        from computer_mcp.browser_session import run_stdio as run_browser
+        from computer_mcp.browser_test_site import LocalTestSite
         try:
-            from computer_mcp.browser_session import run_stdio as run_browser
-            asyncio.run(run_browser(args.browser_fixture))
+            local_site = LocalTestSite(args.browser_url) if args.browser_url is not None else None
+        except ValueError as exc:
+            parser.error(str(exc))
+        try:
+            asyncio.run(run_browser(args.browser_fixture, local_site))
         except ImportError as exc:
             if exc.name != 'playwright':
                 raise
             parser.exit(1, 'Install the icon-control[browser] extra for browser-stdio\n')
         return 0
-    if args.browser_fixture is not None:
-        parser.error('--browser-fixture is only supported by browser-stdio')
+    if args.browser_fixture is not None or args.browser_url is not None:
+        parser.error('--browser-fixture and --browser-url are only supported by browser-stdio')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
         from computer_mcp import policy

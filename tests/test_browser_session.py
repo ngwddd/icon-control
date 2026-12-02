@@ -17,16 +17,18 @@ from computer_mcp.browser_session import make_server, TOOLS
 LAUNCHER = ["-m", "computer_mcp.launcher"]
 
 
-@asynccontextmanager
-async def browser_client(home, fixture="controls"):
+def server_parameters(home, fixture="controls", *, url=None):
     environment = {"ICON_CONTROL_HOME": str(home)}
     if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
         environment["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
-    async with stdio_client(StdioServerParameters(
-        command=sys.executable,
-        args=[*LAUNCHER, "browser-stdio", "--browser-fixture", fixture],
-        env=environment,
-    )) as (read, write):
+    target = ["--browser-fixture", fixture] if url is None else ["--browser-url", url]
+    return StdioServerParameters(command=sys.executable,
+                                 args=[*LAUNCHER, "browser-stdio", *target], env=environment)
+
+
+@asynccontextmanager
+async def browser_client(home, fixture="controls", *, url=None):
+    async with stdio_client(server_parameters(home, fixture, url=url)) as (read, write):
         async with ClientSession(read, write) as session:
             identity = await session.initialize()
             assert identity.serverInfo.name == "icon-control-browser"
@@ -54,6 +56,19 @@ class BrowserCliTests(unittest.TestCase):
         )
         self.assertEqual(process.returncode, 2)
         self.assertIn("only supported by browser-stdio", process.stderr)
+
+
+    def test_refuses_public_target_and_conflicting_selection(self):
+        for flags in (
+            ["--browser-url", "http://example.invalid:8080/icon-control-test/start"],
+            ["--browser-url", "http://127.0.0.1:8080/icon-control-test/start",
+             "--browser-fixture", "controls"],
+        ):
+            with self.subTest(flags=flags):
+                process = subprocess.run([sys.executable, *LAUNCHER, "browser-stdio", *flags],
+                                         capture_output=True, text=True, timeout=15)
+                self.assertEqual(process.returncode, 2)
+                self.assertEqual(process.stdout, "")
 
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "browser extra not installed")
