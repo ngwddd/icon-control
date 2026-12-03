@@ -245,7 +245,9 @@ class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
             with test_site(redirect=f"{other}/unexpected") as (url, _):
                 async with web_client(home, url) as client:
                     result, _ = await call(client, "navigate", url=f"{url}/redirect")
-                    self.assertIn(result["code"], {"navigation_blocked", "browser_action_failed"})
+                    self.assertFalse(result["success"], result)
+                    self.assertIn(result["code"], {"navigation_blocked", "navigation_failed",
+                                                   "navigation_http_error"})
                     self.assertEqual(received, [])
 
     async def test_emergency_stop_closes_visual_browser(self):
