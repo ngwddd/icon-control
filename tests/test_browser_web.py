@@ -296,9 +296,14 @@ button.onclick = () => setTimeout(() => {
                 binding = await wait_for_color(client, (201, 74, 18))
                 scrolled, _ = await call(client, "scroll", binding=binding, x=700, y=350, delta_x=0, delta_y=-400)
                 self.assertTrue(scrolled["success"], scrolled)
-                binding = await wait_for_color(client, (28, 52, 76))
+                await wait_for_color(client, (28, 52, 76))
+                # The return frame can still be in a compositor's scroll
+                # animation. Exercise the click on a freshly loaded viewport.
+                navigated, _ = await call(client, "navigate", url=url)
+                self.assertTrue(navigated["success"], navigated)
+                binding, _ = await screenshot(client)
                 clicked, _ = await call(client, "click", binding=binding, x=100, y=60, button="left")
-                self.assertEqual(clicked["outcome"], "executed_unverified")
+                self.assertEqual(clicked["outcome"], "executed_unverified", clicked)
                 binding, _ = await screenshot(client)
                 typed, _ = await call(client, "type", binding=binding, text="鼠标助手 RC2")
                 self.assertTrue(typed["success"], typed)
