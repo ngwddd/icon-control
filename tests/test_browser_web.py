@@ -13,10 +13,13 @@ from tempfile import TemporaryDirectory
 import threading
 import unittest
 from urllib.parse import parse_qs
+from urllib.parse import urlsplit
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from PIL import Image
+import httpx
+from computer_mcp.browser_web import ActionReceipt
 
 
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Independent browser</title>
@@ -77,6 +80,7 @@ def test_site(redirect=None, page=PAGE):
             self.send_header("Content-Length", str(len(data)))
             if cookie:
                 self.send_header("Set-Cookie", cookie)
+                self.send_header("Set-Cookie", "second_session=also-present; Path=/")
             self.end_headers()
             self.wfile.write(data)
 
@@ -96,11 +100,13 @@ def test_site(redirect=None, page=PAGE):
 
 
 @asynccontextmanager
-async def web_client(home, url):
+async def web_client(home, url, *, preview=False):
     env = {"ICON_CONTROL_HOME": str(home)}
     if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
         env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
     args = ["-m", "computer_mcp.launcher", "browser-stdio", "--browser-web", url]
+    if preview:
+        args.append("--browser-preview")
     if engine := os.environ.get("ICON_CONTROL_TEST_BROWSER"):
         args.extend(["--browser-engine", engine])
     async with stdio_client(StdioServerParameters(command=sys.executable, args=args, env=env)) as (read, write):
@@ -141,8 +147,80 @@ async def wait_for_color(client, target):
             await asyncio.sleep(0.05)
 
 
+class BrowserReceiptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_receipt_distinguishes_before_during_and_after_dispatch(self):
+        async def interrupted():
+            raise RuntimeError("Transport lost after dispatch")
+
+        async def completed():
+            return "acknowledged"
+
+        receipt = ActionReceipt()
+        self.assertIs(receipt.failure("emergency_stop")["action_executed"], False)
+        with self.assertRaises(RuntimeError):
+            await receipt.dispatch(interrupted)
+        self.assertIsNone(receipt.failure("emergency_stop")["action_executed"])
+        await receipt.dispatch(completed)
+        after = receipt.failure("emergency_stop")
+        self.assertIs(after["action_executed"], True)
+        self.assertEqual(after["outcome"], "executed_unverified")
+
+
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "browser extra not installed")
 class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
+    def assert_form_received(self, requests, value):
+        post = next(request for request in requests if request[0] == "POST")
+        self.assertEqual(post[:3], ("POST", "/submitted", value))
+        self.assertEqual(set(post[3].split("; ")), {"test_session=independent", "second_session=also-present"})
+
+    async def test_preview_is_read_only_and_shows_the_virtual_pointer(self):
+        with TemporaryDirectory() as home, test_site() as (url, _):
+            async with web_client(home, url, preview=True) as client, httpx.AsyncClient(trust_env=False) as viewer:
+                status, _ = await call(client, "status")
+                preview = urlsplit(status["preview_url"])
+                self.assertEqual(preview.hostname, "127.0.0.1")
+                viewer_url = f"http://{preview.netloc}"
+                authorization = {"Authorization": f"Bearer {preview.fragment}"}
+                response = await viewer.get(viewer_url + "/")
+                self.assertIn("Live browser", response.text)
+                self.assertNotIn(preview.fragment, response.text)
+                self.assertEqual((await viewer.get(viewer_url + "/frame")).status_code, 401)
+                self.assertEqual((await viewer.post(viewer_url + "/frame", headers=authorization)).status_code, 403)
+                binding, _ = await screenshot(client)
+                moved, _ = await call(client, "move", binding=binding, x=400, y=300)
+                self.assertTrue(moved["success"], moved)
+                frame = await viewer.get(viewer_url + "/frame", headers=authorization)
+                self.assertEqual(frame.status_code, 200)
+                with Image.open(io.BytesIO(frame.content)) as image:
+                    self.assertEqual(image.getpixel((400, 293))[:3], (223, 48, 54))
+                await call(client, "stop")
+                self.assertEqual((await viewer.get(viewer_url + "/frame", headers=authorization)).status_code, 410)
+
+    async def test_coordinate_click_refuses_layout_change_without_navigation(self):
+        page = b"""<!doctype html><style>button{position:absolute;left:60px;top:60px}</style>
+<button id=swap>Move</button><output></output>
+<script>const button = document.querySelector('#swap');
+button.onclick = () => setTimeout(() => {
+  button.style.left = '300px';
+  const replacement = document.createElement('button');
+  replacement.style.background = 'red';
+  replacement.textContent = 'Wrong target';
+  replacement.onclick = () => document.querySelector('output').textContent = 'Wrong clicked';
+  document.body.append(replacement);
+  document.querySelector('output').textContent = 'Layout changed';
+}, 1400);</script>"""
+        with TemporaryDirectory() as home, test_site(page=page) as (url, _):
+            async with web_client(home, url) as client:
+                snap, _ = await call(client, "snapshot", query="move")
+                clicked, _ = await call(client, "click_ref", binding=snap["binding"], ref=snap["controls"][0]["ref"])
+                self.assertTrue(clicked["success"], clicked)
+                binding, _ = await screenshot(client)
+                changed, _ = await call(client, "wait_text", text="Layout changed", state="visible", timeout_ms=3500)
+                self.assertTrue(changed["matched"], changed)
+                refused, _ = await call(client, "click", binding=binding, x=77, y=70, button="left")
+                self.assertEqual(refused["code"], "target_pixels_changed")
+                self.assertIs(refused["action_executed"], False)
+
     async def test_refs_form_and_effect_verification_without_screenshots(self):
         with TemporaryDirectory() as home, test_site(page=SEMANTIC_PAGE) as (url, requests):
             async with web_client(home, url) as client:
@@ -172,7 +250,7 @@ class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(submitted["success"], submitted)
                 verified, _ = await call(client, "wait_text", text="Submitted", state="visible", timeout_ms=2000)
                 self.assertTrue(verified["matched"], verified)
-                self.assertIn(("POST", "/submitted", "鼠标助手 RC3", "test_session=independent"), requests)
+                self.assert_form_received(requests, "鼠标助手 RC3")
 
     async def test_replaced_dom_node_does_not_retarget_its_duplicate(self):
         with TemporaryDirectory() as home, test_site(page=SEMANTIC_PAGE) as (url, _):
@@ -233,7 +311,7 @@ class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
                         if status.get("url") == f"{url}/submitted":
                             break
                         await asyncio.sleep(0.05)
-                self.assertIn(("POST", "/submitted", "鼠标助手 RC2", "test_session=independent"), requests)
+                self.assert_form_received(requests, "鼠标助手 RC2")
                 self.assertIn(("GET", "/site.js"), requests)
                 stopped, _ = await call(client, "stop")
                 self.assertEqual(stopped["outcome"], "stopped")

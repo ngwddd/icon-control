@@ -43,4 +43,8 @@ jobs:
         if: runner.os != 'Linux' && matrix.engine != 'chrome' && matrix.engine != 'msedge'
         run: python -m playwright install ${{ matrix.engine }}
       - name: Exercise the installed browser MCP
+        if: matrix.engine != 'chromium'
         run: python -m unittest discover -s tests -p "test_browser_web.py" -v
+      - name: Verify web MCP and legacy browser transports on Chromium
+        if: matrix.engine == 'chromium'
+        run: python -m unittest discover -s tests -p "test_browser*.py" -v

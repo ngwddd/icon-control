@@ -7,16 +7,18 @@ from contextlib import AsyncExitStack, suppress
 import io
 import json
 import secrets
+from dataclasses import dataclass
 
 from jsonschema import Draft202012Validator
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, ImageContent, TextContent, Tool
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from computer_mcp import __version__
 from computer_mcp.browser_engine import launch_browser
 from computer_mcp.browser_network import BrowserProxy, web_origin
+from computer_mcp.browser_preview import BrowserPreview
 from computer_mcp.browser_semantics import REF_PATTERN, act_on_control, controls_from_snapshot, wait_for_text
 from computer_mcp.browser_session import BINDING, BrowserRefused, BrowserSession, refused, schema
 
@@ -64,7 +66,32 @@ TOOLS = {
 }
 VALIDATORS = {name: Draft202012Validator(fields) for name, (_, fields) in TOOLS.items()}
 REF_ACTIONS = {"browser_click_ref", "browser_fill_ref"}
-READ_OPERATIONS = {"browser_status", "browser_snapshot", "browser_screenshot", "browser_wait_text"}
+
+
+@dataclass
+class ActionReceipt:
+    # False before dispatch, None while awaiting the browser, true when acknowledged.
+    executed: bool | None = False
+
+    async def dispatch(self, operation, /, *args, **kwargs):
+        self.executed = None
+        result = await operation(*args, **kwargs)
+        self.executed = True
+        return result
+
+    def failure(self, code):
+        if self.executed:
+            return {**refused(code), "outcome": "executed_unverified", "action_executed": True}
+        return refused(code, uncertain=self.executed is None)
+
+
+def same_target_pixels(before, after, point, observed_region):
+    x, y = point
+    left, top, right, bottom = observed_region or (0, 0, WIDTH, HEIGHT)
+    box = (max(left, x - 24), max(top, y - 24), min(right, x + 25), min(bottom, y + 25))
+    with Image.open(io.BytesIO(before)) as original, Image.open(io.BytesIO(after)) as current:
+        with original.crop(box).convert("RGB") as a, current.crop(box).convert("RGB") as b:
+            return ImageChops.difference(a, b).getbbox() is None
 
 
 def render_screenshot(png, pointer, region):
@@ -93,6 +120,8 @@ class WebSession(BrowserSession):
         self.fetch = fetch
         self.revision = 0
         self.pointer = None
+        self.preview_url = None
+        self.observed_png = None
         self.controls = None
         self.observed_region = None
         self.blocked_navigation = False
@@ -144,10 +173,13 @@ class WebSession(BrowserSession):
                         return False
                 if self.reason is not None:
                     return False
-                excluded |= {"content-encoding"}
+                excluded |= {"content-encoding", "set-cookie"}
+                response_headers = {key: response.headers[key] for key in response.headers
+                                    if key.casefold() not in excluded}
+                if cookies := response.headers.get_list("set-cookie"):
+                    response_headers["set-cookie"] = "\n".join(cookies)
                 await route.fulfill(status=response.status_code, body=bytes(body),
-                                    headers={key: response.headers[key] for key in response.headers
-                                             if key.casefold() not in excluded})
+                                    headers=response_headers)
                 return True
         except httpx.HTTPError:
             return False
@@ -157,7 +189,7 @@ class WebSession(BrowserSession):
         if frame == self.page.main_frame and not self.allowed(frame.url):
             self.stop("navigation_blocked")
 
-    async def navigate_web(self, url):
+    async def navigate_web(self, url, receipt=None):
         from playwright.async_api import Error, TimeoutError
 
         if not self.allowed(url):
@@ -165,7 +197,10 @@ class WebSession(BrowserSession):
         self.binding = None
         self.blocked_navigation = False
         try:
-            response = await self.page.goto(url, wait_until="domcontentloaded", timeout=10000)
+            if receipt is None:
+                response = await self.page.goto(url, wait_until="domcontentloaded", timeout=10000)
+            else:
+                response = await receipt.dispatch(self.page.goto, url, wait_until="domcontentloaded", timeout=10000)
         except Error as exc:
             if self.blocked_navigation:
                 raise BrowserRefused("navigation_blocked") from None
@@ -180,10 +215,30 @@ class WebSession(BrowserSession):
         if response is not None and response.status >= 400:
             raise BrowserRefused("navigation_http_error")
 
-    def status(self, outcome="observed"):
-        return {"success": True, "outcome": outcome, "url": self.page.url, "viewport": VIEWPORT,
+    def status(self, outcome="observed", *, include_preview=False):
+        result = {"success": True, "outcome": outcome, "url": self.page.url, "viewport": VIEWPORT,
                 "browser_engine": self.engine, "browser_version": self.browser.version,
                 "pointer": dict(zip(("x", "y"), self.pointer)) if self.pointer is not None else None}
+        if include_preview and self.preview_url is not None:
+            result["preview_url"] = self.preview_url
+        return result
+
+    async def preview_frame(self):
+        from playwright.async_api import Error
+
+        if self.lock.locked():
+            return None
+        async with self.lock:
+            if self.reason is not None or not self.allowed(self.page.url):
+                return None
+            revision = self.revision
+            try:
+                png = await self.page.screenshot(scale="css", timeout=1000)
+            except Error:
+                return None
+            if self.reason is None and self.revision == revision and self.allowed(self.page.url):
+                return render_screenshot(png, self.pointer, None)
+            return None
 
     async def observe_viewport(self, region):
         box = None
@@ -200,6 +255,7 @@ class WebSession(BrowserSession):
             self.checkpoint()
             if self.revision == revision and self.allowed(self.page.url):
                 self.observed_region = box
+                self.observed_png = png
                 self.binding = secrets.token_hex(24)
                 result = {**self.status(), "binding": self.binding}
                 if region is not None:
@@ -225,11 +281,11 @@ class WebSession(BrowserSession):
         return {**self.status(), "binding": self.binding, "controls": list(self.controls.values()),
                 "truncated": truncated}, None
 
-    async def run_tool(self, name, args):
+    async def run_tool(self, name, args, receipt):
         async with self.lock:
             self.checkpoint()
             if name == "browser_status":
-                return self.status(), None
+                return self.status(include_preview=True), None
             if name == "browser_snapshot":
                 return await self.observe_controls(args.get("query", ""))
             if name == "browser_screenshot":
@@ -237,7 +293,7 @@ class WebSession(BrowserSession):
             if name == "browser_wait_text":
                 return await wait_for_text(self, args), None
             if name == "browser_navigate":
-                await self.navigate_web(args["url"])
+                await self.navigate_web(args["url"], receipt)
                 return self.status("observed"), None
             if self.binding is None or args["binding"] != self.binding:
                 raise BrowserRefused("stale_binding")
@@ -249,23 +305,45 @@ class WebSession(BrowserSession):
             if not self.allowed(self.page.url):
                 raise BrowserRefused("navigation_blocked")
             if name in REF_ACTIONS:
-                return await act_on_control(self, name, args, controls), None
+                return await act_on_control(self, name, args, controls, receipt), None
 
             if "x" in args:
                 if self.observed_region is not None:
                     x1, y1, x2, y2 = self.observed_region
                     if not (x1 <= args["x"] < x2 and y1 <= args["y"] < y2):
                         raise BrowserRefused("point_outside_observed_region")
-                self.pointer = (args["x"], args["y"])
+                point = (args["x"], args["y"])
                 revision = self.revision
-                await self.page.mouse.move(*self.pointer)
+                if name in {"browser_click", "browser_scroll"}:
+                    fresh = await self.page.screenshot(scale="css", timeout=3000)
+                    self.checkpoint()
+                    if self.revision != revision or not same_target_pixels(
+                        self.observed_png, fresh, point, self.observed_region
+                    ):
+                        raise BrowserRefused("target_pixels_changed")
+                    hit = await self.page.evaluate_handle("([x,y]) => document.elementFromPoint(x,y)", point)
+                    try:
+                        await self.page.mouse.move(*point)
+                        self.pointer = point
+                        self.checkpoint()
+                        if self.revision != revision or not await hit.evaluate(
+                            "(el, [x,y]) => el && el.isConnected && document.elementFromPoint(x,y) === el", point
+                        ):
+                            raise BrowserRefused("target_changed")
+                        self.checkpoint()
+                    finally:
+                        with suppress(Exception):
+                            await hit.dispose()
+                else:
+                    await receipt.dispatch(self.page.mouse.move, *point)
+                    self.pointer = point
                 self.checkpoint()
                 if self.revision != revision:
                     raise BrowserRefused("page_changed")
                 if name == "browser_click":
-                    await self.page.mouse.click(*self.pointer, button=args["button"])
+                    await receipt.dispatch(self.page.mouse.click, *point, button=args["button"])
                 elif name == "browser_scroll":
-                    await self.page.mouse.wheel(args["delta_x"], args["delta_y"])
+                    await receipt.dispatch(self.page.mouse.wheel, args["delta_x"], args["delta_y"])
             elif name == "browser_type":
                 revision = self.revision
                 editable = self.page.locator(":focus").first
@@ -274,11 +352,11 @@ class WebSession(BrowserSession):
                 self.checkpoint()
                 if self.revision != revision:
                     raise BrowserRefused("page_changed")
-                await self.page.keyboard.insert_text(args["text"])
+                await receipt.dispatch(self.page.keyboard.insert_text, args["text"])
             elif name == "browser_press":
-                await self.page.keyboard.press(args["key"])
+                await receipt.dispatch(self.page.keyboard.press, args["key"])
             self.checkpoint()
-            return self.status("executed_unverified"), None
+            return {**self.status("executed_unverified"), "action_executed": receipt.executed}, None
 
 
 def make_web_server(session):
@@ -292,6 +370,7 @@ def make_web_server(session):
     @server.call_tool(validate_input=False)
     async def call_tool(name, args):
         png = None
+        receipt = ActionReceipt()
         try:
             validator = VALIDATORS.get(name)
             if validator is None or not validator.is_valid(args):
@@ -302,15 +381,15 @@ def make_web_server(session):
                 result = {"success": True, "outcome": "stopped", "code": session.reason}
             else:
                 async with asyncio.timeout(12):
-                    result, png = await session.run_tool(name, args)
+                    result, png = await session.run_tool(name, args, receipt)
         except BrowserRefused as exc:
-            result = refused(str(exc))
+            result = receipt.failure(str(exc))
         except asyncio.CancelledError:
             session.stop("request_cancelled")
             raise
         except Exception:
             session.stop("browser_action_failed")
-            result = refused(session.reason, uncertain=name not in READ_OPERATIONS)
+            result = receipt.failure(session.reason)
         content = [TextContent(type="text", text=json.dumps(result, ensure_ascii=True))]
         if png is not None:
             content.append(ImageContent(type="image", data=base64.b64encode(png).decode("ascii"), mimeType="image/png"))
@@ -319,7 +398,7 @@ def make_web_server(session):
     return server
 
 
-async def run_web_stdio(url, origins, engine):
+async def run_web_stdio(url, origins, engine, preview=False):
     import httpx
     from playwright.async_api import async_playwright
 
@@ -342,6 +421,8 @@ async def run_web_stdio(url, origins, engine):
                                             service_workers="block", accept_downloads=False, offline=offline)
         page = await context.new_page()
         session = WebSession(browser, context, page, origins, engine, fetch)
+        if preview:
+            session.preview_url = await resources.enter_async_context(BrowserPreview(session).serve())
         watcher = asyncio.create_task(session.watch_stop())
         try:
             await context.route("**/*", session.route)

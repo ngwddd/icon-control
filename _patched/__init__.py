@@ -5,7 +5,7 @@ This module provides a stateless API for computer control.
 
 import sys as _sys
 
-__version__ = "1.4.6rc4"
+__version__ = "1.4.6"
 
 _has_desktop_backend = _sys.platform == "win32"
 

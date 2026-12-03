@@ -93,11 +93,15 @@ def main():
                         help='Allow another web origin in this visual browser session')
     parser.add_argument('--browser-engine', choices=BROWSER_ENGINES,
                         help='Select the headless web browser (default: chromium)')
+    parser.add_argument('--browser-preview', action='store_true',
+                        help='Serve a read-only local live preview for this web session')
     args=parser.parse_args()
     if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-allow-origin requires browser-stdio --browser-web')
     if args.browser_engine and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-engine requires browser-stdio --browser-web')
+    if args.browser_preview and (args.command != 'browser-stdio' or args.browser_web is None):
+        parser.error('--browser-preview requires browser-stdio --browser-web')
     if args.command == 'browser-stdio':
         options = (args.browser_fixture, args.browser_url, args.browser_web)
         if sum(value is not None for value in options) != 1:
@@ -110,7 +114,8 @@ def main():
                     origins = frozenset(map(web_origin, [args.browser_web, *args.browser_allow_origin]))
                 except ValueError as exc:
                     parser.error(str(exc))
-                asyncio.run(run_web_stdio(args.browser_web, origins, args.browser_engine or "chromium"))
+                asyncio.run(run_web_stdio(args.browser_web, origins, args.browser_engine or "chromium",
+                                          preview=args.browser_preview))
             else:
                 from computer_mcp.browser_session import run_stdio as run_browser
                 from computer_mcp.browser_test_site import LocalTestSite

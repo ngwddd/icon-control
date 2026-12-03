@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from computer_mcp.browser_session import BrowserRefused, refused
+from computer_mcp.browser_session import BrowserRefused
 
 
 REF_PATTERN = r"(?:f[0-9]+)?e[0-9]+"
@@ -87,7 +87,7 @@ def controls_from_snapshot(snapshot, query):
     return controls, truncated
 
 
-async def act_on_control(session, name, args, controls):
+async def act_on_control(session, name, args, controls, receipt):
     from playwright.async_api import Error
 
     ref = args["ref"]
@@ -110,6 +110,7 @@ async def act_on_control(session, name, args, controls):
                 raise BrowserRefused("stale_ref")
             if filling and not await target.is_editable():
                 raise BrowserRefused("control_not_editable")
+            box = await target.bounding_box()
         except Error as exc:
             raise BrowserRefused(session.reason or "stale_ref") from exc
         session.checkpoint()
@@ -117,19 +118,24 @@ async def act_on_control(session, name, args, controls):
             raise BrowserRefused("stale_ref")
 
         try:
+            if box is not None:
+                viewport = session.page.viewport_size
+                x, y = (round(box[axis] + box[extent] / 2)
+                        for axis, extent in (("x", "width"), ("y", "height")))
+                if 0 <= x < viewport["width"] and 0 <= y < viewport["height"]:
+                    session.pointer = (x, y)
             if filling:
-                await target.fill(args["text"], timeout=2500)
+                await receipt.dispatch(target.fill, args["text"], timeout=2500)
             elif session.engine == "webkit":
                 # WebKit's ARIA-ref handles cannot complete Playwright's stable-position
                 # check. Activate the exact connected DOM node in its own document.
-                session.pointer = None
-                if not await target.evaluate(WEBKIT_ACTIVATE):
+                if not await receipt.dispatch(target.evaluate, WEBKIT_ACTIVATE):
+                    receipt.executed = False
                     raise BrowserRefused("control_unavailable")
             else:
-                session.pointer = None
-                await target.click(timeout=2500, no_wait_after=True)
+                await receipt.dispatch(target.click, timeout=2500, no_wait_after=True)
         except Error:
-            return refused(session.reason or "control_action_unconfirmed", uncertain=True)
+            return receipt.failure(session.reason or "control_action_unconfirmed")
         session.checkpoint()
         outcome = "executed_unverified"
         if filling and session.revision == revision:
@@ -138,7 +144,7 @@ async def act_on_control(session, name, args, controls):
                 if value == args["text"]:
                     outcome = "verified"
         session.checkpoint()
-        return {**session.status(outcome), "ref": ref}
+        return {**session.status(outcome), "ref": ref, "action_executed": receipt.executed}
     finally:
         if target is not None:
             with suppress(Error):

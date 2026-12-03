@@ -2,13 +2,13 @@
 
 Windows 桌面控制 MCP：让 AI 通过截图、OCR、UI Automation、鼠标键盘和宏操作桌面，并在执行时检查授权、目标应用与用户接管状态。
 
-**v1.4.5 Stable：可靠桌面交互与发布一致性加强** · **97 个 MCP 工具** · **MIT**
+**v1.4.6 Stable** · **97 个 Windows 桌面工具** · **13 个独立浏览器工具** · **MIT**
 
 > v1.4.0 起默认走本地执行策略，授权窗口/托盘/热键不再启动；需要旧的人工授权流程时设 `ICON_CONTROL_POLICY=human`。设计与安全边界见 [docs/v1.4/HEADLESS.md](docs/v1.4/HEADLESS.md)。
 
 [下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [无授权模式说明](docs/v1.4/HEADLESS.md) · [v1.4.5 发布说明](docs/v1.4/RELEASE-v1.4.5.md)
 
-**1.4.6rc4 Demo** 的独立浏览器支持按控件引用操作、局部截图和选择浏览器。安装和兼容范围见 [RC4 试用指南](docs/browser-v1.4.6rc4.md)。
+独立浏览器支持控件引用、截图坐标和可选的实时旁观。安装和兼容范围见 [v1.4.6 发布说明](docs/v1.4/RELEASE-v1.4.6.md)。
 
 ## v1.4.5 更新
 
