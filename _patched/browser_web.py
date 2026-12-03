@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 import io
 import json
 import secrets
@@ -86,10 +86,11 @@ def render_screenshot(png, pointer, region):
 
 
 class WebSession(BrowserSession):
-    def __init__(self, browser, context, page, origins, engine):
+    def __init__(self, browser, context, page, origins, engine, fetch=None):
         super().__init__(browser, context, page)
         self.origins = origins
         self.engine = engine
+        self.fetch = fetch
         self.revision = 0
         self.pointer = None
         self.controls = None
@@ -105,8 +106,14 @@ class WebSession(BrowserSession):
 
     async def route(self, route):
         if self.reason is None and self.allowed(route.request.url):
-            await route.continue_()
+            if self.fetch is None:
+                await route.continue_()
+            elif not await self.serve_webkit(route):
+                await self.block_request(route)
             return
+        await self.block_request(route)
+
+    async def block_request(self, route):
         request = route.request
         if request.is_navigation_request():
             with suppress(Exception):
@@ -115,6 +122,35 @@ class WebSession(BrowserSession):
                     self.binding = None
         await route.abort()
 
+    async def serve_webkit(self, route):
+        # WebKit on macOS can contact a loopback redirect target despite a
+        # proxy. Keep the browser offline, and fetch each approved URL ourselves.
+        import httpx
+
+        request = route.request
+        excluded = {"connection", "host", "proxy-authorization", "proxy-connection",
+                    "transfer-encoding", "content-length", "expect"}
+        headers = {key: value for key, value in (await request.all_headers()).items()
+                   if key.casefold() not in excluded}
+        try:
+            async with self.fetch.stream(request.method, request.url, headers=headers,
+                                         content=request.post_data_buffer) as response:
+                if response.is_redirect:
+                    return False
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > 16 * 1024 * 1024:
+                        return False
+                if self.reason is not None:
+                    return False
+                excluded |= {"content-encoding"}
+                await route.fulfill(status=response.status_code, body=bytes(body),
+                                    headers={key: response.headers[key] for key in response.headers
+                                             if key.casefold() not in excluded})
+                return True
+        except httpx.HTTPError:
+            return False
     def on_navigation(self, frame):
         self.binding = None
         self.revision += 1
@@ -284,15 +320,28 @@ def make_web_server(session):
 
 
 async def run_web_stdio(url, origins, engine):
+    import httpx
     from playwright.async_api import async_playwright
 
     proxy = BrowserProxy(origins)
-    async with stdio_server() as (read, write), async_playwright() as playwright, proxy.serve() as settings:
+    async with (
+        stdio_server() as (read, write),
+        async_playwright() as playwright,
+        proxy.serve() as settings,
+        AsyncExitStack() as resources,
+    ):
+        offline = engine == "webkit"
+        fetch = None
+        if offline:
+            proxy_config = httpx.Proxy(settings["server"], auth=(settings["username"], settings["password"]))
+            fetch = await resources.enter_async_context(httpx.AsyncClient(
+                proxy=proxy_config, trust_env=False, follow_redirects=False, timeout=8,
+            ))
         browser = await launch_browser(playwright, engine, settings)
         context = await browser.new_context(viewport=VIEWPORT, device_scale_factor=1,
-                                            service_workers="block", accept_downloads=False)
+                                            service_workers="block", accept_downloads=False, offline=offline)
         page = await context.new_page()
-        session = WebSession(browser, context, page, origins, engine)
+        session = WebSession(browser, context, page, origins, engine, fetch)
         watcher = asyncio.create_task(session.watch_stop())
         try:
             await context.route("**/*", session.route)
