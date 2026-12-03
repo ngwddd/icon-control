@@ -1,0 +1,176 @@
+"""Installed visual browser regression tests through the actual MCP stdio entry."""
+from contextlib import asynccontextmanager, contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import asyncio
+import base64
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from urllib.parse import parse_qs
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from PIL import Image
+
+
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Independent browser</title>
+<style>body{height:2100px} form {position:absolute;left:50px;top:45px}
+aside{position:absolute;left:0;right:0;top:400px;height:100px;background:rgb(201,74,18)}
+input{display:block;width:220px;height:26px;margin-bottom:14px}
+button{width:100px;height:35px}</style>
+<form method=post action=/submitted>
+<input name=value><button type=submit>Submit</button></form>
+<aside></aside><script src=/site.js></script>"""
+
+
+@contextmanager
+def test_site(redirect=None):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(("GET", self.path))
+            if self.path == "/redirect" and redirect:
+                self.send_response(302)
+                self.send_header("Location", redirect)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if self.path == "/site.js":
+                self.reply(b"document.body.style.backgroundColor='rgb(28,52,76)'", "text/javascript")
+                return
+            self.reply(PAGE, "text/html", cookie="test_session=independent; Path=/")
+
+        def do_POST(self):
+            value = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode("ascii"))["value"][0]
+            requests.append(("POST", self.path, value, self.headers.get("Cookie")))
+            self.reply(b"Submitted", "text/html")
+
+        def reply(self, data, kind, cookie=None):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+
+    requests = []
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.daemon_threads = True
+        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", requests
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+@asynccontextmanager
+async def web_client(home, url):
+    env = {"ICON_CONTROL_HOME": str(home)}
+    if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
+        env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
+    args = ["-m", "computer_mcp.launcher", "browser-stdio", "--browser-web", url]
+    async with stdio_client(StdioServerParameters(command=sys.executable, args=args, env=env)) as (read, write):
+        async with ClientSession(read, write) as client:
+            info = await client.initialize()
+            assert info.serverInfo.name == "icon-control-web"
+            yield client
+
+
+async def call(client, name, **args):
+    response = await client.call_tool(f"browser_{name}", args)
+    payload = json.loads(response.content[0].text)
+    assert response.isError == (not payload["success"]), payload
+    return payload, response.content[1:]
+
+
+async def screenshot(client):
+    payload, content = await call(client, "screenshot")
+    assert payload["success"], payload
+    assert content[0].mimeType == "image/png"
+    png = base64.b64decode(content[0].data)
+    with Image.open(io.BytesIO(png)) as image:
+        assert image.size == (1280, 800), image.size
+        corner = image.getpixel((1200, 40))[:3]
+    return payload["binding"], corner
+
+
+async def wait_for_color(client, target):
+    async with asyncio.timeout(4):
+        while True:
+            binding, color = await screenshot(client)
+            if color == target:
+                return binding
+            await asyncio.sleep(0.05)
+
+
+@unittest.skipUnless(importlib.util.find_spec("playwright"), "browser extra not installed")
+class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
+    async def test_normal_web_form_with_virtual_mouse_and_unicode(self):
+        with TemporaryDirectory() as home, test_site() as (url, requests):
+            async with web_client(home, url) as client:
+                binding, color = await screenshot(client)
+                self.assertEqual(color, (28, 52, 76))
+                moved, _ = await call(client, "move", binding=binding, x=100, y=60)
+                self.assertEqual(moved["pointer"], {"x": 100, "y": 60})
+                stale, _ = await call(client, "click", binding=binding, x=100, y=60, button="left")
+                self.assertEqual(stale["code"], "stale_binding")
+                binding, _ = await screenshot(client)
+                scrolled, _ = await call(client, "scroll", binding=binding, x=700, y=350, delta_x=0, delta_y=400)
+                self.assertTrue(scrolled["success"], scrolled)
+                binding = await wait_for_color(client, (201, 74, 18))
+                scrolled, _ = await call(client, "scroll", binding=binding, x=700, y=350, delta_x=0, delta_y=-400)
+                self.assertTrue(scrolled["success"], scrolled)
+                binding = await wait_for_color(client, (28, 52, 76))
+                clicked, _ = await call(client, "click", binding=binding, x=100, y=60, button="left")
+                self.assertEqual(clicked["outcome"], "executed_unverified")
+                binding, _ = await screenshot(client)
+                typed, _ = await call(client, "type", binding=binding, text="鼠标助手 RC2")
+                self.assertTrue(typed["success"], typed)
+                binding, _ = await screenshot(client)
+                pressed, _ = await call(client, "press", binding=binding, key="Enter")
+                self.assertTrue(pressed["success"], pressed)
+                async with asyncio.timeout(4):
+                    while True:
+                        status, _ = await call(client, "status")
+                        if status.get("url") == f"{url}/submitted":
+                            break
+                        await asyncio.sleep(0.05)
+                self.assertIn(("POST", "/submitted", "鼠标助手 RC2", "test_session=independent"), requests)
+                self.assertIn(("GET", "/site.js"), requests)
+                stopped, _ = await call(client, "stop")
+                self.assertEqual(stopped["outcome"], "stopped")
+                refused, _ = await call(client, "status")
+                self.assertEqual(refused["code"], "user_stop")
+
+    async def test_unapproved_redirect_never_contacts_the_other_origin(self):
+        with TemporaryDirectory() as home, test_site() as (other, received):
+            with test_site(redirect=f"{other}/unexpected") as (url, _):
+                async with web_client(home, url) as client:
+                    result, _ = await call(client, "navigate", url=f"{url}/redirect")
+                    self.assertIn(result["code"], {"navigation_blocked", "browser_action_failed"})
+                    self.assertEqual(received, [])
+
+    async def test_emergency_stop_closes_visual_browser(self):
+        with TemporaryDirectory() as home, test_site() as (url, _):
+            async with web_client(home, url) as client:
+                binding, _ = await screenshot(client)
+                state = Path(home) / "state"
+                state.mkdir()
+                (state / "emergency-stop.json").write_text("{}", encoding="utf-8")
+                stopped, _ = await call(client, "click", binding=binding, x=100, y=60, button="left")
+                self.assertEqual(stopped["code"], "emergency_stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

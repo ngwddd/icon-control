@@ -86,25 +86,41 @@ def main():
                         help='Explicitly select a fixed, offline browser session target')
     parser.add_argument('--browser-url',
                         help='Explicitly authorize an opted-in loopback HTTP test site')
+    parser.add_argument('--browser-web',
+                        help='Open an approved URL in an isolated visual browser')
+    parser.add_argument('--browser-allow-origin', action='append', default=[],
+                        help='Allow another web origin in this visual browser session')
     args=parser.parse_args()
+    if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
+        parser.error('--browser-allow-origin requires browser-stdio --browser-web')
     if args.command == 'browser-stdio':
-        if (args.browser_fixture is None) == (args.browser_url is None):
-            parser.error('browser-stdio requires --browser-fixture or --browser-url, exactly one')
-        from computer_mcp.browser_session import run_stdio as run_browser
-        from computer_mcp.browser_test_site import LocalTestSite
+        options = (args.browser_fixture, args.browser_url, args.browser_web)
+        if sum(value is not None for value in options) != 1:
+            parser.error('browser-stdio requires --browser-fixture, --browser-url or --browser-web, exactly one')
         try:
-            local_site = LocalTestSite(args.browser_url) if args.browser_url is not None else None
-        except ValueError as exc:
-            parser.error(str(exc))
-        try:
-            asyncio.run(run_browser(args.browser_fixture, local_site))
+            if args.browser_web is not None:
+                from computer_mcp.browser_network import web_origin
+                from computer_mcp.browser_web import run_web_stdio
+                try:
+                    origins = frozenset(map(web_origin, [args.browser_web, *args.browser_allow_origin]))
+                except ValueError as exc:
+                    parser.error(str(exc))
+                asyncio.run(run_web_stdio(args.browser_web, origins))
+            else:
+                from computer_mcp.browser_session import run_stdio as run_browser
+                from computer_mcp.browser_test_site import LocalTestSite
+                try:
+                    local_site = LocalTestSite(args.browser_url) if args.browser_url is not None else None
+                except ValueError as exc:
+                    parser.error(str(exc))
+                asyncio.run(run_browser(args.browser_fixture, local_site))
         except ImportError as exc:
             if exc.name != 'playwright':
                 raise
             parser.exit(1, 'Install the icon-control[browser] extra for browser-stdio\n')
         return 0
-    if args.browser_fixture is not None or args.browser_url is not None:
-        parser.error('--browser-fixture and --browser-url are only supported by browser-stdio')
+    if any(value is not None for value in (args.browser_fixture, args.browser_url, args.browser_web)):
+        parser.error('browser options are only supported by browser-stdio')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
         from computer_mcp import policy
