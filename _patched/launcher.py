@@ -8,7 +8,8 @@ from pathlib import Path
 import secrets
 import shutil
 import sys
-from computer_mcp import security, __version__
+from computer_mcp import security, __version__, _has_desktop_backend
+from computer_mcp.browser_engine import BROWSER_ENGINES
 
 def add_http_client(name):
     from computer_mcp.workspace import component
@@ -90,9 +91,13 @@ def main():
                         help='Open an approved URL in an isolated visual browser')
     parser.add_argument('--browser-allow-origin', action='append', default=[],
                         help='Allow another web origin in this visual browser session')
+    parser.add_argument('--browser-engine', choices=BROWSER_ENGINES,
+                        help='Select the headless web browser (default: chromium)')
     args=parser.parse_args()
     if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-allow-origin requires browser-stdio --browser-web')
+    if args.browser_engine and (args.command != 'browser-stdio' or args.browser_web is None):
+        parser.error('--browser-engine requires browser-stdio --browser-web')
     if args.command == 'browser-stdio':
         options = (args.browser_fixture, args.browser_url, args.browser_web)
         if sum(value is not None for value in options) != 1:
@@ -105,7 +110,7 @@ def main():
                     origins = frozenset(map(web_origin, [args.browser_web, *args.browser_allow_origin]))
                 except ValueError as exc:
                     parser.error(str(exc))
-                asyncio.run(run_web_stdio(args.browser_web, origins))
+                asyncio.run(run_web_stdio(args.browser_web, origins, args.browser_engine or "chromium"))
             else:
                 from computer_mcp.browser_session import run_stdio as run_browser
                 from computer_mcp.browser_test_site import LocalTestSite
@@ -121,6 +126,8 @@ def main():
         return 0
     if any(value is not None for value in (args.browser_fixture, args.browser_url, args.browser_web)):
         parser.error('browser options are only supported by browser-stdio')
+    if not _has_desktop_backend and args.command in {'stdio', 'http', 'bridge', 'check'}:
+        parser.error('Desktop mode requires a graphical session. Use browser-stdio for headless operation.')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
         from computer_mcp import policy

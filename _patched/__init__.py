@@ -3,23 +3,28 @@
 This module provides a stateless API for computer control.
 """
 
-__version__ = "1.4.6rc3"
+import os as _os
+import sys as _sys
 
-from computer_mcp.input_guard import KeyboardController, MouseController
+__version__ = "1.4.6rc4"
 
-from computer_mcp.actions import (
-    keyboard as keyboard_actions,
-    mouse as mouse_actions,
-    screenshot as screenshot_actions,
-    window as window_actions,
-    focused_app as focused_app_actions,
-    accessibility_tree as accessibility_tree_actions,
-    config as config_actions,
-)
+_has_desktop_backend = (_sys.platform != "linux" or bool(_os.environ.get("DISPLAY")))
 
-# Create default controllers
-_default_mouse_controller = MouseController()
-_default_keyboard_controller = KeyboardController()
+if _has_desktop_backend:
+    from computer_mcp.input_guard import KeyboardController, MouseController
+
+    from computer_mcp.actions import (
+        keyboard as keyboard_actions,
+        mouse as mouse_actions,
+        screenshot as screenshot_actions,
+        window as window_actions,
+        focused_app as focused_app_actions,
+        accessibility_tree as accessibility_tree_actions,
+        config as config_actions,
+    )
+
+    _default_mouse_controller = MouseController()
+    _default_keyboard_controller = KeyboardController()
 
 
 # Mouse actions
@@ -422,6 +427,7 @@ def set_config(**kwargs) -> dict:
     return config_actions.set_config(**kwargs)
 
 # Every legacy entry point delegates to the same execution policy.
-from computer_mcp.execution import install_boundaries as _install_boundaries
-_install_boundaries()
+if _has_desktop_backend:
+    from computer_mcp.execution import install_boundaries as _install_boundaries
+    _install_boundaries()
 

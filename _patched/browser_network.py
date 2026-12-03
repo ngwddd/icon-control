@@ -1,4 +1,4 @@
-"""Per-session Chromium proxy for explicitly approved web origins."""
+"""Per-session browser proxy for explicitly approved web origins."""
 from __future__ import annotations
 
 import asyncio

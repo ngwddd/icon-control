@@ -8,7 +8,7 @@ Windows 桌面控制 MCP：让 AI 通过截图、OCR、UI Automation、鼠标键
 
 [下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [无授权模式说明](docs/v1.4/HEADLESS.md) · [v1.4.5 发布说明](docs/v1.4/RELEASE-v1.4.5.md)
 
-本地 **1.4.6rc3** 的独立浏览器支持按控件引用操作和局部截图。安装、MCP 客户端配置和操作流程见 [RC3 试用指南](docs/browser-v1.4.6rc3.md)。
+**1.4.6rc4 Demo** 的独立浏览器支持按控件引用操作、局部截图和选择浏览器。安装和兼容范围见 [RC4 试用指南](docs/browser-v1.4.6rc4.md)。
 
 ## v1.4.5 更新
 

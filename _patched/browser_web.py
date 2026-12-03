@@ -15,6 +15,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, Tool
 from PIL import Image, ImageDraw
 
 from computer_mcp import __version__
+from computer_mcp.browser_engine import launch_browser
 from computer_mcp.browser_network import BrowserProxy, web_origin
 from computer_mcp.browser_semantics import REF_PATTERN, act_on_control, controls_from_snapshot, wait_for_text
 from computer_mcp.browser_session import BINDING, BrowserRefused, BrowserSession, refused, schema
@@ -85,9 +86,10 @@ def render_screenshot(png, pointer, region):
 
 
 class WebSession(BrowserSession):
-    def __init__(self, browser, context, page, origins):
+    def __init__(self, browser, context, page, origins, engine):
         super().__init__(browser, context, page)
         self.origins = origins
+        self.engine = engine
         self.revision = 0
         self.pointer = None
         self.controls = None
@@ -136,6 +138,7 @@ class WebSession(BrowserSession):
 
     def status(self, outcome="observed"):
         return {"success": True, "outcome": outcome, "url": self.page.url, "viewport": VIEWPORT,
+                "browser_engine": self.engine, "browser_version": self.browser.version,
                 "pointer": dict(zip(("x", "y"), self.pointer)) if self.pointer is not None else None}
 
     async def observe_viewport(self, region):
@@ -149,7 +152,7 @@ class WebSession(BrowserSession):
         self.controls = None
         for _ in range(2):
             revision = self.revision
-            png = await self.page.screenshot(scale="css", timeout=4000)
+            png = await self.page.screenshot(scale="css", timeout=5000)
             self.checkpoint()
             if self.revision == revision and self.allowed(self.page.url):
                 self.observed_region = box
@@ -272,19 +275,16 @@ def make_web_server(session):
     return server
 
 
-async def run_web_stdio(url, origins):
+async def run_web_stdio(url, origins, engine):
     from playwright.async_api import async_playwright
 
     proxy = BrowserProxy(origins)
     async with stdio_server() as (read, write), async_playwright() as playwright, proxy.serve() as settings:
-        browser = await playwright.chromium.launch(
-            headless=True, chromium_sandbox=True, proxy=settings,
-            args=["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
-        )
+        browser = await launch_browser(playwright, engine, settings)
         context = await browser.new_context(viewport=VIEWPORT, device_scale_factor=1,
                                             service_workers="block", accept_downloads=False)
         page = await context.new_page()
-        session = WebSession(browser, context, page, origins)
+        session = WebSession(browser, context, page, origins, engine)
         watcher = asyncio.create_task(session.watch_stop())
         try:
             await context.route("**/*", session.route)

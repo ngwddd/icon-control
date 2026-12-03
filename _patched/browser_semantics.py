@@ -21,6 +21,14 @@ ACTION_ROLES = EDITABLE_ROLES | {
 MAX_SNAPSHOT_SIZE = 500_000
 MAX_CONTROLS = 80
 NAME_DECODER = json.JSONDecoder()
+WEBKIT_ACTIVATE = """element => {
+    if (!element.isConnected || element.matches(':disabled') ||
+        element.closest('[inert], [aria-disabled="true"]')) return false;
+    const style = getComputedStyle(element);
+    if (!element.getClientRects().length || style.visibility !== 'visible') return false;
+    element.click();
+    return true;
+}"""
 
 
 def controls_from_snapshot(snapshot, query):
@@ -111,9 +119,15 @@ async def act_on_control(session, name, args, controls):
         try:
             if filling:
                 await target.fill(args["text"], timeout=2500)
+            elif session.engine == "webkit":
+                # WebKit's ARIA-ref handles cannot complete Playwright's stable-position
+                # check. Activate the exact connected DOM node in its own document.
+                session.pointer = None
+                if not await target.evaluate(WEBKIT_ACTIVATE):
+                    raise BrowserRefused("control_unavailable")
             else:
                 session.pointer = None
-                await target.click(timeout=2500)
+                await target.click(timeout=2500, no_wait_after=True)
         except Error:
             return refused(session.reason or "control_action_unconfirmed", uncertain=True)
         session.checkpoint()

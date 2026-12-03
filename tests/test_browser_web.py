@@ -101,10 +101,16 @@ async def web_client(home, url):
     if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
         env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
     args = ["-m", "computer_mcp.launcher", "browser-stdio", "--browser-web", url]
+    if engine := os.environ.get("ICON_CONTROL_TEST_BROWSER"):
+        args.extend(["--browser-engine", engine])
     async with stdio_client(StdioServerParameters(command=sys.executable, args=args, env=env)) as (read, write):
         async with ClientSession(read, write) as client:
             info = await client.initialize()
             assert info.serverInfo.name == "icon-control-web"
+            status, _ = await call(client, "status")
+            assert status["success"], status
+            assert status["browser_engine"] == (os.environ.get("ICON_CONTROL_TEST_BROWSER") or "chromium"), status
+            assert status["browser_version"], status
             yield client
 
 
