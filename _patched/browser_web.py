@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 
 from computer_mcp import __version__
 from computer_mcp.browser_network import BrowserProxy, web_origin
+from computer_mcp.browser_semantics import REF_PATTERN, act_on_control, controls_from_snapshot, wait_for_text
 from computer_mcp.browser_session import BINDING, BrowserRefused, BrowserSession, refused, schema
 
 
@@ -24,12 +25,22 @@ VIEWPORT = {"width": WIDTH, "height": HEIGHT}
 X = {"type": "integer", "minimum": 0, "maximum": WIDTH - 1}
 Y = {"type": "integer", "minimum": 0, "maximum": HEIGHT - 1}
 DELTA = {"type": "integer", "minimum": -2000, "maximum": 2000}
+CONTROL_REF = {"type": "string", "pattern": "^" + REF_PATTERN + "$", "maxLength": 32}
+INPUT_TEXT = {"type": "string", "minLength": 1, "maxLength": 4096}
+SEARCH_TEXT = {"type": "string", "minLength": 1, "maxLength": 200}
+REGION = schema(x=X, y=Y, width={"type": "integer", "minimum": 1, "maximum": WIDTH},
+                height={"type": "integer", "minimum": 1, "maximum": HEIGHT})
 KEYS = ["Enter", "Tab", "Shift+Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown",
         "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Space", "Control+a"]
 
 TOOLS = {
     "browser_status": ("Read the isolated web page URL and viewport.", schema()),
-    "browser_screenshot": ("Observe the viewport and get a one-action binding for input.", schema()),
+    "browser_snapshot": ("List accessible web controls and obtain a binding for click_ref or fill_ref. "
+                         "Use a screenshot when the required control is absent.",
+                         {**schema(query=SEARCH_TEXT), "required": []}),
+    "browser_screenshot": ("Observe the viewport or a smaller region. For a region, add the reported origin "
+                           "to image pixel coordinates before using a coordinate tool.",
+                           {**schema(region=REGION), "required": []}),
     "browser_navigate": ("Open an HTTPS or loopback URL from the preapproved origins.",
                          schema(url={"type": "string", "minLength": 1, "maxLength": 4096})),
     "browser_move": ("Move the virtual pointer within the browser screenshot.",
@@ -37,25 +48,39 @@ TOOLS = {
     "browser_click": ("Click at screenshot coordinates with the browser's virtual pointer.",
                       schema(binding=BINDING, x=X, y=Y, button={"enum": ["left", "middle", "right"]})),
     "browser_type": ("Insert text at the current editable focus in the isolated tab.",
-                     schema(binding=BINDING, text={"type": "string", "minLength": 1, "maxLength": 4096})),
+                     schema(binding=BINDING, text=INPUT_TEXT)),
+    "browser_click_ref": ("Click a control from the current accessibility snapshot.",
+                          schema(binding=BINDING, ref=CONTROL_REF)),
+    "browser_fill_ref": ("Replace the text in an editable control from the current accessibility snapshot.",
+                         schema(binding=BINDING, ref=CONTROL_REF, text=INPUT_TEXT)),
+    "browser_wait_text": ("Observe whether exact visible main-page text appears or disappears.",
+                          schema(text=SEARCH_TEXT, state={"enum": ["visible", "hidden"]},
+                                 timeout_ms={"type": "integer", "minimum": 0, "maximum": 5000})),
     "browser_press": ("Press a supported key in the isolated tab.", schema(binding=BINDING, key={"enum": KEYS})),
     "browser_scroll": ("Scroll at screenshot coordinates using the browser's virtual pointer.",
                        schema(binding=BINDING, x=X, y=Y, delta_x=DELTA, delta_y=DELTA)),
     "browser_stop": ("Close the isolated browser and disable further actions.", schema()),
 }
 VALIDATORS = {name: Draft202012Validator(fields) for name, (_, fields) in TOOLS.items()}
+REF_ACTIONS = {"browser_click_ref", "browser_fill_ref"}
+READ_OPERATIONS = {"browser_status", "browser_snapshot", "browser_screenshot", "browser_wait_text"}
 
 
-def with_pointer(png, pointer):
-    if pointer is None:
+def render_screenshot(png, pointer, region):
+    if pointer is None and region is None:
         return png
     with Image.open(io.BytesIO(png)) as screenshot:
-        x, y = pointer
-        draw = ImageDraw.Draw(screenshot)
-        draw.ellipse((x - 7, y - 7, x + 7, y + 7), outline="white", width=4)
-        draw.ellipse((x - 7, y - 7, x + 7, y + 7), outline="#df3036", width=2)
+        if pointer is not None:
+            x, y = pointer
+            draw = ImageDraw.Draw(screenshot)
+            draw.ellipse((x - 7, y - 7, x + 7, y + 7), outline="white", width=4)
+            draw.ellipse((x - 7, y - 7, x + 7, y + 7), outline="#df3036", width=2)
         output = io.BytesIO()
-        screenshot.save(output, format="PNG")
+        if region is None:
+            screenshot.save(output, format="PNG")
+        else:
+            with screenshot.crop(region) as cropped:
+                cropped.save(output, format="PNG")
         return output.getvalue()
 
 
@@ -65,6 +90,8 @@ class WebSession(BrowserSession):
         self.origins = origins
         self.revision = 0
         self.pointer = None
+        self.controls = None
+        self.observed_region = None
         self.blocked_navigation = False
         page.on("download", lambda download: self.stop("download_blocked"))
 
@@ -111,34 +138,77 @@ class WebSession(BrowserSession):
         return {"success": True, "outcome": outcome, "url": self.page.url, "viewport": VIEWPORT,
                 "pointer": dict(zip(("x", "y"), self.pointer)) if self.pointer is not None else None}
 
-    async def observe_viewport(self):
+    async def observe_viewport(self, region):
+        box = None
+        if region is not None:
+            x, y, width, height = (region[key] for key in ("x", "y", "width", "height"))
+            if x + width > WIDTH or y + height > HEIGHT:
+                raise BrowserRefused("region_outside_viewport")
+            box = x, y, x + width, y + height
         self.binding = None
+        self.controls = None
         for _ in range(2):
             revision = self.revision
             png = await self.page.screenshot(scale="css", timeout=4000)
             self.checkpoint()
             if self.revision == revision and self.allowed(self.page.url):
+                self.observed_region = box
                 self.binding = secrets.token_hex(24)
-                return {**self.status(), "binding": self.binding}, with_pointer(png, self.pointer)
+                result = {**self.status(), "binding": self.binding}
+                if region is not None:
+                    result["region"] = region
+                return result, render_screenshot(png, self.pointer, box)
         raise BrowserRefused("page_changed")
+
+    async def observe_controls(self, query):
+        from playwright.async_api import Error
+
+        self.binding = None
+        self.controls = None
+        revision = self.revision
+        try:
+            snapshot = await self.page.aria_snapshot(mode="ai", depth=32, timeout=3000)
+        except Error as exc:
+            raise BrowserRefused(self.reason or "snapshot_unavailable") from exc
+        self.checkpoint()
+        if revision != self.revision or not self.allowed(self.page.url):
+            raise BrowserRefused("page_changed")
+        self.controls, truncated = controls_from_snapshot(snapshot, query.casefold().strip())
+        self.binding = secrets.token_hex(24)
+        return {**self.status(), "binding": self.binding, "controls": list(self.controls.values()),
+                "truncated": truncated}, None
 
     async def run_tool(self, name, args):
         async with self.lock:
             self.checkpoint()
             if name == "browser_status":
                 return self.status(), None
+            if name == "browser_snapshot":
+                return await self.observe_controls(args.get("query", ""))
             if name == "browser_screenshot":
-                return await self.observe_viewport()
+                return await self.observe_viewport(args.get("region"))
+            if name == "browser_wait_text":
+                return await wait_for_text(self, args), None
             if name == "browser_navigate":
                 await self.navigate_web(args["url"])
                 return self.status("observed"), None
             if self.binding is None or args["binding"] != self.binding:
                 raise BrowserRefused("stale_binding")
+            controls = self.controls
+            if (name in REF_ACTIONS) != (controls is not None):
+                raise BrowserRefused("wrong_observation_type")
             self.binding = None
+            self.controls = None
             if not self.allowed(self.page.url):
                 raise BrowserRefused("navigation_blocked")
+            if name in REF_ACTIONS:
+                return await act_on_control(self, name, args, controls), None
 
             if "x" in args:
+                if self.observed_region is not None:
+                    x1, y1, x2, y2 = self.observed_region
+                    if not (x1 <= args["x"] < x2 and y1 <= args["y"] < y2):
+                        raise BrowserRefused("point_outside_observed_region")
                 self.pointer = (args["x"], args["y"])
                 revision = self.revision
                 await self.page.mouse.move(*self.pointer)
@@ -193,7 +263,7 @@ def make_web_server(session):
             raise
         except Exception:
             session.stop("browser_action_failed")
-            result = refused(session.reason, uncertain=name not in {"browser_status", "browser_screenshot"})
+            result = refused(session.reason, uncertain=name not in READ_OPERATIONS)
         content = [TextContent(type="text", text=json.dumps(result, ensure_ascii=True))]
         if png is not None:
             content.append(ImageContent(type="image", data=base64.b64encode(png).decode("ascii"), mimeType="image/png"))

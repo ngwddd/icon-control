@@ -28,9 +28,30 @@ button{width:100px;height:35px}</style>
 <input name=value><button type=submit>Submit</button></form>
 <aside></aside><script src=/site.js></script>"""
 
+SEMANTIC_PAGE = b"""<!doctype html><meta charset=utf-8>
+<form method=post action=/submitted>
+<label>Name <input name=value value="unreported value"></label>
+<label>Password <input type=password value="unreported password"></label>
+<button type=submit>Submit</button></form>
+<button id=first>Duplicate</button><button id=second>Duplicate</button>
+<button disabled>Disabled</button><button id=swap>Replace an element</button>
+<output id=message></output>
+<script>
+const message = document.querySelector('#message');
+document.querySelector('#first').onclick = () => message.textContent = 'First clicked';
+document.querySelector('#second').onclick = () => message.textContent = 'Second clicked';
+document.querySelector('#swap').onclick = () => setTimeout(() => {
+  const old = document.querySelector('#first');
+  const replacement = old.cloneNode(true);
+  replacement.onclick = () => message.textContent = 'Replacement clicked';
+  old.replaceWith(replacement);
+  message.textContent = 'Element replaced';
+}, 1500);
+</script>"""
+
 
 @contextmanager
-def test_site(redirect=None):
+def test_site(redirect=None, page=PAGE):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(("GET", self.path))
@@ -43,7 +64,7 @@ def test_site(redirect=None):
             if self.path == "/site.js":
                 self.reply(b"document.body.style.backgroundColor='rgb(28,52,76)'", "text/javascript")
                 return
-            self.reply(PAGE, "text/html", cookie="test_session=independent; Path=/")
+            self.reply(page, "text/html", cookie="test_session=independent; Path=/")
 
         def do_POST(self):
             value = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode("ascii"))["value"][0]
@@ -116,6 +137,66 @@ async def wait_for_color(client, target):
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "browser extra not installed")
 class VisualBrowserTests(unittest.IsolatedAsyncioTestCase):
+    async def test_refs_form_and_effect_verification_without_screenshots(self):
+        with TemporaryDirectory() as home, test_site(page=SEMANTIC_PAGE) as (url, requests):
+            async with web_client(home, url) as client:
+                snapshot, images = await call(client, "snapshot")
+                self.assertEqual(images, [])
+                self.assertTrue(snapshot["success"], snapshot)
+                self.assertNotIn("unreported", json.dumps(snapshot))
+                controls = snapshot["controls"]
+                duplicates = [item["ref"] for item in controls if item["name"] == "Duplicate"]
+                self.assertEqual(len(set(duplicates)), 2)
+                clicked, _ = await call(client, "click_ref", binding=snapshot["binding"], ref=duplicates[1])
+                self.assertEqual(clicked["outcome"], "executed_unverified")
+                visible, _ = await call(client, "wait_text", text="Second clicked", state="visible", timeout_ms=1000)
+                self.assertTrue(visible["matched"], visible)
+                absent, _ = await call(client, "wait_text", text="First clicked", state="hidden", timeout_ms=500)
+                self.assertTrue(absent["matched"], absent)
+                missing, _ = await call(client, "wait_text", text="Never", state="visible", timeout_ms=30)
+                self.assertEqual((missing["outcome"], missing["matched"]), ("inconclusive", False))
+                field, _ = await call(client, "snapshot", query="textbox name")
+                self.assertEqual([item["name"] for item in field["controls"]], ["Name"])
+                filled, _ = await call(client, "fill_ref", binding=field["binding"],
+                                       ref=field["controls"][0]["ref"], text="鼠标助手 RC3")
+                self.assertEqual(filled["outcome"], "verified")
+                button, _ = await call(client, "snapshot", query="submit")
+                submitted, _ = await call(client, "click_ref", binding=button["binding"],
+                                          ref=button["controls"][0]["ref"])
+                self.assertTrue(submitted["success"], submitted)
+                verified, _ = await call(client, "wait_text", text="Submitted", state="visible", timeout_ms=2000)
+                self.assertTrue(verified["matched"], verified)
+                self.assertIn(("POST", "/submitted", "鼠标助手 RC3", "test_session=independent"), requests)
+
+    async def test_replaced_dom_node_does_not_retarget_its_duplicate(self):
+        with TemporaryDirectory() as home, test_site(page=SEMANTIC_PAGE) as (url, _):
+            async with web_client(home, url) as client:
+                swap, _ = await call(client, "snapshot", query="replace an element")
+                await call(client, "click_ref", binding=swap["binding"], ref=swap["controls"][0]["ref"])
+                original, _ = await call(client, "snapshot", query="duplicate")
+                arrived, _ = await call(client, "wait_text", text="Element replaced", state="visible", timeout_ms=3500)
+                self.assertTrue(arrived["matched"], arrived)
+                replaced, _ = await call(client, "click_ref", binding=original["binding"],
+                                         ref=original["controls"][0]["ref"])
+                self.assertFalse(replaced["success"], replaced)
+                self.assertIn(replaced["code"], {"stale_ref", "control_action_unconfirmed"})
+                hidden, _ = await call(client, "wait_text", text="Replacement clicked", state="hidden", timeout_ms=500)
+                self.assertTrue(hidden["matched"], hidden)
+
+    async def test_crop_keeps_viewport_coordinates_and_rejects_unseen_point(self):
+        with TemporaryDirectory() as home, test_site() as (url, _):
+            async with web_client(home, url) as client:
+                region = {"x": 50, "y": 45, "width": 240, "height": 100}
+                crop, images = await call(client, "screenshot", region=region)
+                self.assertEqual(crop["region"], region)
+                with Image.open(io.BytesIO(base64.b64decode(images[0].data))) as image:
+                    self.assertEqual(image.size, (240, 100))
+                denied, _ = await call(client, "move", binding=crop["binding"], x=25, y=20)
+                self.assertEqual(denied["code"], "point_outside_observed_region")
+                crop, _ = await call(client, "screenshot", region=region)
+                moved, _ = await call(client, "move", binding=crop["binding"], x=100, y=60)
+                self.assertEqual(moved["pointer"], {"x": 100, "y": 60})
+
     async def test_normal_web_form_with_virtual_mouse_and_unicode(self):
         with TemporaryDirectory() as home, test_site() as (url, requests):
             async with web_client(home, url) as client:
