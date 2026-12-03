@@ -127,7 +127,7 @@ def main():
     if any(value is not None for value in (args.browser_fixture, args.browser_url, args.browser_web)):
         parser.error('browser options are only supported by browser-stdio')
     if not _has_desktop_backend and args.command in {'stdio', 'http', 'bridge', 'check'}:
-        parser.error('Desktop mode requires a graphical session. Use browser-stdio for headless operation.')
+        parser.error('Native desktop mode requires Windows. Use browser-stdio for isolated web operation.')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
         from computer_mcp import policy

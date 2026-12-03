@@ -122,16 +122,24 @@ class WebSession(BrowserSession):
             self.stop("navigation_blocked")
 
     async def navigate_web(self, url):
+        from playwright.async_api import Error, TimeoutError
+
         if not self.allowed(url):
             raise BrowserRefused("origin_not_approved")
         self.binding = None
         self.blocked_navigation = False
         try:
             response = await self.page.goto(url, wait_until="domcontentloaded", timeout=10000)
-        except Exception:
+        except Error as exc:
             if self.blocked_navigation:
                 raise BrowserRefused("navigation_blocked") from None
-            raise
+            self.checkpoint()
+            message = str(exc).casefold()
+            if "certificate" in message or "err_cert_" in message:
+                raise BrowserRefused("navigation_certificate_error") from None
+            if isinstance(exc, TimeoutError):
+                raise BrowserRefused("navigation_timeout") from None
+            raise BrowserRefused("navigation_failed") from None
         self.checkpoint()
         if response is not None and response.status >= 400:
             raise BrowserRefused("navigation_http_error")

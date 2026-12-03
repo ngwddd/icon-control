@@ -3,12 +3,11 @@
 This module provides a stateless API for computer control.
 """
 
-import os as _os
 import sys as _sys
 
 __version__ = "1.4.6rc4"
 
-_has_desktop_backend = (_sys.platform != "linux" or bool(_os.environ.get("DISPLAY")))
+_has_desktop_backend = _sys.platform == "win32"
 
 if _has_desktop_backend:
     from computer_mcp.input_guard import KeyboardController, MouseController

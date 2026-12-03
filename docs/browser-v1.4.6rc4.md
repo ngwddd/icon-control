@@ -33,7 +33,7 @@ python -m playwright install chromium
 
 Windows 桌面 MCP 保留 Windows UI Automation、原生输入和 OCR 路径。macOS、Linux 矩阵验证的是独立网页模式。WebKit 和 Firefox 由 Playwright 提供，WebKit 代表 Safari 使用的网页引擎。默认浏览器和当前用户的浏览器资料无需改变。
 
-WebKit 的引用点击激活实际 DOM 控件。需要真实指针事件的页面，可以使用截图坐标点击。
+WebKit 的引用点击激活实际 DOM 控件。需要真实指针事件的页面，可以使用截图坐标点击。浏览器按各自的信任库校验 HTTPS 证书，证书不受信任时返回 `navigation_certificate_error`。
 
 GitHub Actions 矩阵覆盖具体系统、Python 版本和浏览器组合。架构、操作系统版本或浏览器在矩阵之外时，应单独运行相同回归用例。桌面实机验收需要图形会话，浏览器单独运行无需用户操作系统鼠标。
 
