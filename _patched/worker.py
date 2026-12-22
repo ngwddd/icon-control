@@ -114,6 +114,9 @@ class _BgFacade:
         kwargs.setdefault("include_image", False)
         return bg_window.capture_window_offscreen(int(hwnd), **kwargs)
 
+    def look(self, hwnd: int, **kwargs: Any) -> dict[str, Any]:
+        return bg_window.look_window(int(hwnd), **kwargs)
+
     def act(self, action: str, **kwargs: Any) -> dict[str, Any]:
         return bg_window.execute_action(action=action, **kwargs)
 
@@ -192,6 +195,15 @@ class PersistentWorker:
             logs: list[str] = []
 
             def _check_deadline() -> None:
+                try:
+                    from computer_mcp import live_preview
+
+                    if live_preview.is_paused():
+                        raise RuntimeError("bg_worker cancelled: Live Preview paused")
+                except RuntimeError:
+                    raise
+                except Exception:
+                    pass
                 if time.perf_counter() > deadline:
                     raise TimeoutError(f"bg_worker exceeded timeout ({max_timeout}s)")
 

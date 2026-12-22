@@ -5,8 +5,10 @@ HTTP + RFC6455 WebSocket. Operates Chromium browsers and Electron applications
 (VS Code, Lark/Feishu, Discord, Notion, etc.) completely in the background:
   - Never activates the browser window or steals OS focus.
   - Never moves the physical mouse cursor.
-  - Supports Unicode text insertion via Input.insertText (IME-independent).
-  - Streams background Page.captureScreenshot frames into Unified Live Preview.
+  - Supports persistent-profile background browser launch (`launch`) & port discovery (`discover`).
+  - Supports `targets`, `version`, `navigate`, `query`, `eval`, `click`, `type`,
+    `key_press`, `scroll`, `wait_for`, `new_tab`, `close_tab`, and `capture`.
+  - Streams background Page.captureScreenshot frames and timeline events into Live Preview.
 """
 from __future__ import annotations
 
@@ -14,15 +16,24 @@ import base64
 import hashlib
 import json
 import os
+from pathlib import Path
+import re
 import secrets
+import shutil
 import socket
 import struct
+import subprocess
+import sys
 import time
 from typing import Any
 from urllib import parse as urlparse, request as urlrequest
 
+from computer_mcp import security
+
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_LAUNCHED_PROFILES: dict[str, dict[str, Any]] = {}
+_DEFAULT_DISCOVER_PORTS = tuple(range(9222, 9233))
 
 
 def _ensure_loopback(host: str) -> str:
@@ -32,18 +43,215 @@ def _ensure_loopback(host: str) -> str:
     return clean
 
 
-def _http_get_json(host: str, port: int, path: str, timeout: float = 3.0) -> Any:
+def _http_json(host: str, port: int, path: str, *, method: str = "GET", timeout: float = 3.0) -> Any:
     safe_host = _ensure_loopback(host)
     url = f"http://{safe_host}:{int(port)}{path}"
-    req = urlrequest.Request(url, headers={"Accept": "application/json"})
+    req = urlrequest.Request(url, method=method, headers={"Accept": "application/json"})
     with urlrequest.urlopen(req, timeout=float(timeout)) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+        raw = resp.read().decode("utf-8", errors="replace").strip()
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {"raw": raw}
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def find_browser_executable(browser: str = "auto") -> tuple[str | None, str | None]:
+    """Locate a local Chromium-based browser executable (Edge or Chrome)."""
+    choice = str(browser or "auto").strip().lower()
+    candidates: list[tuple[str, str]] = []
+    if sys.platform == "win32":
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        local = os.environ.get("LOCALAPPDATA", "")
+        edge_paths = [
+            os.path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join(local, "Microsoft", "Edge", "Application", "msedge.exe"),
+        ]
+        chrome_paths = [
+            os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(local, "Google", "Chrome", "Application", "chrome.exe"),
+        ]
+        if choice == "chrome":
+            ordered = [("chrome", p) for p in chrome_paths]
+        elif choice == "edge":
+            ordered = [("edge", p) for p in edge_paths]
+        else:
+            ordered = [("chrome", p) for p in chrome_paths] + [("edge", p) for p in edge_paths]
+        candidates.extend(ordered)
+    else:
+        names = (
+            [("chrome", "google-chrome"), ("chrome", "chromium"), ("chrome", "chromium-browser")]
+            if choice != "edge"
+            else [("edge", "microsoft-edge")]
+        )
+        for label, exe in names:
+            found = shutil.which(exe)
+            if found:
+                candidates.append((label, found))
+
+    for label, path in candidates:
+        if path and os.path.isfile(path):
+            return label, path
+    return None, None
+
+
+def launch_browser_cdp(
+    *,
+    browser: str = "auto",
+    profile: str = "default",
+    port: int | None = None,
+    headless: bool = False,
+    url: str | None = None,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Launch a persistent-profile Chrome/Edge in the background with CDP enabled."""
+    label, exe = find_browser_executable(browser)
+    if not exe:
+        return {
+            "ok": False,
+            "code": "background_unavailable",
+            "error": f"No local Chrome/Edge executable found for browser={browser!r}",
+        }
+
+    safe_profile = re.sub(r"[^a-zA-Z0-9._-]", "_", str(profile or "default").strip()) or "default"
+    profile_dir = security.data_home() / "cdp-profiles" / safe_profile
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    chosen_port = int(port) if port and int(port) > 0 else _find_free_port()
+
+    cmd = [
+        exe,
+        f"--remote-debugging-port={chosen_port}",
+        "--remote-debugging-address=127.0.0.1",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+    ]
+    if headless:
+        cmd.append("--headless=new")
+    cmd.append(str(url or "about:blank"))
+
+    popen_kwargs: dict[str, Any] = {}
+    if sys.platform == "win32":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+        popen_kwargs["startupinfo"] = si
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **popen_kwargs)
+    except OSError as exc:
+        return {"ok": False, "code": "background_unavailable", "error": f"Failed to launch {exe}: {exc}"}
+
+    deadline = time.perf_counter() + max(1.0, float(timeout))
+    ver_info = None
+    while time.perf_counter() < deadline:
+        try:
+            ver_info = _http_json("127.0.0.1", chosen_port, "/json/version", timeout=0.6)
+            if isinstance(ver_info, dict) and ver_info.get("webSocketDebuggerUrl"):
+                break
+        except Exception:
+            time.sleep(0.15)
+
+    if not ver_info:
+        return {
+            "ok": False,
+            "code": "background_unavailable",
+            "error": f"Browser launched (pid={proc.pid}) but CDP on 127.0.0.1:{chosen_port} did not answer in {timeout}s",
+            "pid": int(proc.pid),
+            "port": chosen_port,
+        }
+
+    meta = {
+        "browser": label,
+        "executable": exe,
+        "pid": int(proc.pid),
+        "port": chosen_port,
+        "profile": safe_profile,
+        "profile_dir": str(profile_dir),
+        "headless": bool(headless),
+        "launched_at": time.time(),
+    }
+    _LAUNCHED_PROFILES[safe_profile] = meta
+    return {
+        "ok": True,
+        "success": True,
+        "backend": "cdp_browser",
+        "action": "cdp_launch",
+        **meta,
+        "version": ver_info,
+    }
+
+
+def discover_endpoints(
+    *,
+    host: str = "127.0.0.1",
+    ports: list[int] | None = None,
+    timeout: float = 0.35,
+) -> dict[str, Any]:
+    """Scan local loopback debugging ports to auto-discover Chrome/Edge/Electron CDP endpoints."""
+    try:
+        safe_host = _ensure_loopback(host)
+    except ValueError as exc:
+        return {"ok": False, "code": "background_unavailable", "error": str(exc)}
+
+    scan_ports: list[int] = []
+    if ports:
+        scan_ports = [int(p) for p in ports if 1 <= int(p) <= 65535]
+    else:
+        seen = set()
+        for p in list(_DEFAULT_DISCOVER_PORTS) + [m["port"] for m in _LAUNCHED_PROFILES.values()]:
+            if p not in seen:
+                seen.add(p)
+                scan_ports.append(int(p))
+
+    endpoints: list[dict[str, Any]] = []
+    for p in scan_ports:
+        try:
+            ver = _http_json(safe_host, p, "/json/version", timeout=timeout)
+            targets = _http_json(safe_host, p, "/json/list", timeout=timeout)
+            pages = [t for t in (targets if isinstance(targets, list) else []) if t.get("type") in ("page", "webview")]
+            endpoints.append({
+                "host": safe_host,
+                "port": p,
+                "browser": ver.get("Browser") if isinstance(ver, dict) else None,
+                "page_count": len(pages),
+                "pages": [
+                    {"id": t.get("id"), "title": t.get("title"), "url": t.get("url")}
+                    for t in pages[:10]
+                ],
+            })
+        except Exception:
+            continue
+
+    return {
+        "ok": True,
+        "success": True,
+        "backend": "cdp_browser",
+        "action": "cdp_discover",
+        "scanned_ports": scan_ports,
+        "found": len(endpoints),
+        "endpoints": endpoints,
+        "launched_profiles": dict(_LAUNCHED_PROFILES),
+    }
 
 
 def list_targets(host: str = "127.0.0.1", port: int = 9222, timeout: float = 2.0) -> dict[str, Any]:
     """List attachable CDP page/webview targets on a local debugging port."""
     try:
-        raw = _http_get_json(host, port, "/json/list", timeout=timeout)
+        raw = _http_json(host, port, "/json/list", timeout=timeout)
         targets = []
         for item in raw if isinstance(raw, list) else []:
             targets.append({
@@ -59,13 +267,13 @@ def list_targets(host: str = "127.0.0.1", port: int = 9222, timeout: float = 2.0
             "ok": False,
             "code": "background_unavailable",
             "error": f"CDP endpoint http://{host}:{int(port)} unreachable: {type(exc).__name__}: {exc}",
-            "hint": "Launch Chrome/Edge/Electron with --remote-debugging-port=9222",
+            "hint": "Call cdp_act(action='launch') or launch Chrome/Edge/Electron with --remote-debugging-port=9222",
         }
 
 
 def version_info(host: str = "127.0.0.1", port: int = 9222, timeout: float = 2.0) -> dict[str, Any]:
     try:
-        info = _http_get_json(host, port, "/json/version", timeout=timeout)
+        info = _http_json(host, port, "/json/version", timeout=timeout)
         return {"ok": True, "success": True, "version": info}
     except Exception as exc:
         return {"ok": False, "code": "background_unavailable", "error": f"CDP version probe failed: {exc}"}
@@ -136,7 +344,7 @@ class _MiniWebSocket:
     def send_text(self, text: str) -> None:
         payload = text.encode("utf-8")
         mask = os.urandom(4)
-        header = bytearray([0x81])  # FIN + text frame
+        header = bytearray([0x81])
         length = len(payload)
         if length < 126:
             header.append(0x80 | length)
@@ -166,9 +374,9 @@ class _MiniWebSocket:
             data = self._read_exact(length)
             if masked:
                 data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
-            if opcode == 0x8:  # close
+            if opcode == 0x8:
                 raise EOFError("WebSocket closed by remote")
-            if opcode == 0x9:  # ping -> pong
+            if opcode == 0x9:
                 self._send_pong(data)
                 continue
             if opcode in (0x1, 0x0):
@@ -198,7 +406,7 @@ class _MiniWebSocket:
 
 
 class CDPClient:
-    """Short-lived or pooled CDP JSON-RPC command runner over a target WebSocket."""
+    """Short-lived CDP JSON-RPC command runner over a target WebSocket."""
 
     def __init__(self, ws_url: str, timeout: float = 10.0) -> None:
         self.ws_url = ws_url
@@ -275,8 +483,15 @@ def execute(
     expression: str | None = None,
     x: float | None = None,
     y: float | None = None,
+    dx: float = 0.0,
+    dy: float = 0.0,
     text: str | None = None,
+    text_contains: str | None = None,
     key: str | None = None,
+    browser: str = "auto",
+    profile: str = "default",
+    headless: bool = False,
+    ports: list[int] | None = None,
     fmt: str = "jpeg",
     quality: int = 80,
     include_image: bool = True,
@@ -284,11 +499,56 @@ def execute(
     timeout: float = 10.0,
 ) -> dict[str, Any]:
     """Execute a focus-safe background CDP action against Chrome/Edge/Electron."""
+    started = time.perf_counter()
     act = str(action or "").strip().lower()
+    if act not in ("targets", "version", "discover", "query", "capture"):
+        try:
+            from computer_mcp import live_preview
+
+            if live_preview.is_paused():
+                return {
+                    "ok": False,
+                    "cancelled": True,
+                    "paused": True,
+                    "code": "execution_cancelled",
+                    "error": "Background execution is paused from Live Preview console",
+                }
+        except Exception:
+            pass
+
     if act == "targets":
         return list_targets(host=host, port=port, timeout=min(timeout, 5.0))
     if act == "version":
         return version_info(host=host, port=port, timeout=min(timeout, 5.0))
+    if act == "discover":
+        return discover_endpoints(host=host, ports=ports, timeout=min(timeout, 1.0))
+    if act == "launch":
+        return launch_browser_cdp(
+            browser=browser,
+            profile=profile,
+            port=port if port != 9222 else None,
+            headless=headless,
+            url=url,
+            timeout=timeout,
+        )
+    if act == "new_tab":
+        try:
+            q = f"?{urlparse.quote(str(url), safe=':/?&=%')}" if url else ""
+            try:
+                tab = _http_json(host, port, f"/json/new{q}", method="PUT", timeout=min(timeout, 5.0))
+            except Exception:
+                tab = _http_json(host, port, f"/json/new{q}", method="GET", timeout=min(timeout, 5.0))
+            return {"ok": True, "success": True, "backend": "cdp_browser", "action": "cdp_new_tab", "tab": tab}
+        except Exception as exc:
+            return {"ok": False, "code": "background_unavailable", "error": f"CDP new_tab failed: {exc}"}
+    if act == "close_tab":
+        if not target_id:
+            return {"ok": False, "code": "invalid_argument", "error": "close_tab requires target_id"}
+        try:
+            resp = _http_json(host, port, f"/json/close/{target_id}", method="GET", timeout=min(timeout, 5.0))
+            return {"ok": True, "success": True, "backend": "cdp_browser", "action": "cdp_close_tab", "target_id": target_id, "response": resp}
+        except Exception as exc:
+            return {"ok": False, "code": "background_unavailable", "error": f"CDP close_tab failed: {exc}"}
 
     target, err = _resolve_target_ws(
         host=host,
@@ -374,6 +634,50 @@ def execute(
                 client.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": k})
                 client.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": k})
                 result = {"ok": True, "success": True, "key": k}
+            elif act == "scroll":
+                cx = float(x if x is not None else 400.0)
+                cy = float(y if y is not None else 300.0)
+                delta_x = float(dx)
+                delta_y = float(dy if dy else 360.0)
+                client.call(
+                    "Input.dispatchMouseEvent",
+                    {"type": "mouseWheel", "x": cx, "y": cy, "deltaX": delta_x, "deltaY": delta_y},
+                )
+                cursor_hint = {"x": int(round(cx)), "y": int(round(cy)), "kind": "scroll"}
+                result = {"ok": True, "success": True, "pos": [cx, cy], "delta_x": delta_x, "delta_y": delta_y}
+            elif act == "wait_for":
+                if not selector and not text_contains:
+                    return {"ok": False, "code": "invalid_argument", "error": "wait_for requires selector or text_contains"}
+                deadline = time.perf_counter() + max(0.2, float(timeout))
+                matched = False
+                while time.perf_counter() < deadline:
+                    if selector:
+                        js = f"(() => Boolean(document.querySelector({json.dumps(str(selector))})))()"
+                    else:
+                        js = f"(() => (document.body && document.body.innerText || '').includes({json.dumps(str(text_contains))}))()"
+                    val = (client.call("Runtime.evaluate", {"expression": js, "returnByValue": True}).get("result") or {}).get("value")
+                    if val:
+                        matched = True
+                        break
+                    time.sleep(0.12)
+                if matched:
+                    result = {
+                        "ok": True,
+                        "success": True,
+                        "matched": True,
+                        "verified": True,
+                        "selector": selector,
+                        "text_contains": text_contains,
+                    }
+                else:
+                    result = {
+                        "ok": False,
+                        "matched": False,
+                        "code": "timeout",
+                        "error": f"CDP wait_for timed out after {timeout}s",
+                        "selector": selector,
+                        "text_contains": text_contains,
+                    }
             elif act == "capture":
                 out_fmt = "png" if str(fmt).lower() == "png" else "jpeg"
                 params: dict[str, Any] = {"format": out_fmt}
@@ -409,11 +713,13 @@ def execute(
             else:
                 return {"ok": False, "code": "invalid_argument", "error": f"Unsupported cdp_act action: {act!r}"}
 
+            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
             result.update(
                 backend="cdp_browser",
                 action=f"cdp_{act}",
                 target={"id": target.get("id"), "title": target.get("title"), "url": target.get("url")},
                 intent=intent,
+                elapsed_ms=elapsed_ms,
             )
             try:
                 from computer_mcp import live_preview
@@ -424,6 +730,8 @@ def execute(
                     title=str(target.get("title") or "CDP Page"),
                     intent=intent,
                     cursor=cursor_hint,
+                    outcome="ok" if result.get("ok") else str(result.get("code") or "failed"),
+                    elapsed_ms=elapsed_ms,
                 )
             except Exception:
                 pass

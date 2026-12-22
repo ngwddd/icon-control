@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-12-22T14:22:16Z",
+ "generated_at": "2026-12-22T18:26:22Z",
  "source": "tools/snapshot_tools.py (registry -> docs/tools-snapshot.json)",
  "mcp_py_lines": 0,
- "tool_count": 104,
- "dispatch_count": 104,
+ "tool_count": 105,
+ "dispatch_count": 105,
  "tools": [
   {
    "name": "act_until",
@@ -238,9 +238,45 @@
    }
   },
   {
+   "name": "bg_look",
+   "description": "Low-cost focus-safe background window observation: picks the cheapest sufficient view (compact UIA tree -> WinRT OCR -> offscreen PrintWindow JPEG) without stealing focus or moving the mouse.",
+   "block_sha1": "801c9cb2cbdf3865d64f61e98d467c0aa87e55b6",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "hwnd": {
+      "type": "integer",
+      "description": "Target window handle"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "uia",
+       "ocr",
+       "image"
+      ],
+      "default": "auto"
+     },
+     "max_nodes": {
+      "type": "integer",
+      "default": 60
+     },
+     "include_image": {
+      "type": "boolean",
+      "default": false
+     }
+    },
+    "required": [
+     "hwnd"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "bg_preview",
-   "description": "Start, inspect, or stop the read-only local live preview server showing background frames, virtual AI cursor, and current intent.",
-   "block_sha1": "87dd37427dc1cf4af6a3fee4a30ba24611f98dd2",
+   "description": "Start, inspect, pause, resume, or stop the local Live Preview v2 console showing background frames, virtual AI cursor, live intent, and action timeline.",
+   "block_sha1": "a2eb5bd0acc6a496a32d7a4d4c9157dcbb7432b6",
    "schema": {
     "type": "object",
     "properties": {
@@ -249,9 +285,15 @@
       "enum": [
        "status",
        "start",
-       "stop"
+       "stop",
+       "pause",
+       "resume"
       ],
       "default": "status"
+     },
+     "reason": {
+      "type": "string",
+      "description": "Optional pause reason when action=pause"
      }
     },
     "additionalProperties": false
@@ -446,14 +488,16 @@
   },
   {
    "name": "cdp_act",
-   "description": "Control local Chrome, Edge, or Electron windows completely in the background over loopback CDP (targets, version, navigate, query, eval, click, type, key_press, capture) without activating windows or moving the mouse.",
-   "block_sha1": "d1bcd0d8164fafff03d0ed33fb98e0a571a2b0d0",
+   "description": "Control local Chrome, Edge, or Electron windows completely in the background over loopback CDP (launch, discover, targets, version, navigate, query, eval, click, type, key_press, scroll, wait_for, new_tab, close_tab, capture) without activating windows or moving the mouse.",
+   "block_sha1": "d56852e7ba0431890520fef4f490c912b14f63ec",
    "schema": {
     "type": "object",
     "properties": {
      "action": {
       "type": "string",
       "enum": [
+       "launch",
+       "discover",
        "targets",
        "version",
        "navigate",
@@ -462,6 +506,10 @@
        "click",
        "type",
        "key_press",
+       "scroll",
+       "wait_for",
+       "new_tab",
+       "close_tab",
        "capture"
       ],
       "default": "targets"
@@ -473,6 +521,29 @@
      "port": {
       "type": "integer",
       "default": 9222
+     },
+     "ports": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "browser": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "chrome",
+       "edge"
+      ],
+      "default": "auto"
+     },
+     "profile": {
+      "type": "string",
+      "default": "default"
+     },
+     "headless": {
+      "type": "boolean",
+      "default": false
      },
      "ws_url": {
       "type": "string"
@@ -501,7 +572,18 @@
      "y": {
       "type": "number"
      },
+     "dx": {
+      "type": "number",
+      "default": 0
+     },
+     "dy": {
+      "type": "number",
+      "default": 0
+     },
      "text": {
+      "type": "string"
+     },
+     "text_contains": {
       "type": "string"
      },
      "key": {
@@ -3216,6 +3298,7 @@
   "batch",
   "bg_act",
   "bg_capture",
+  "bg_look",
   "bg_preview",
   "bg_status",
   "bg_worker",

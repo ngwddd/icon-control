@@ -248,3 +248,74 @@ def launch_background(
         "foreground_before": fg_before,
         "foreground_after": int(user32.GetForegroundWindow() or 0) if user32 else 0,
     }
+
+
+def _find_native_guard_dll() -> str | None:
+    """Locate optional compiled thread-specific WH_CBT guard DLL (never required)."""
+    if not IS_WINDOWS:
+        return None
+    env_path = (os.environ.get("ICON_CONTROL_FOCUS_GUARD_DLL") or "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
+    from pathlib import Path
+
+    pkg_dir = Path(__file__).resolve().parents[1]
+    candidates = [
+        pkg_dir / "focus_guard_x64.dll",
+        pkg_dir.parent / "native" / "focus_guard_x64.dll",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return str(path)
+    return None
+
+
+class NativeCbtGuard:
+    """Optional pre-emptive WH_CBT focus veto wrapper with silent fallback to No-Raise."""
+
+    def __init__(self, hwnd: int) -> None:
+        self.hwnd = int(hwnd or 0)
+        self._dll: Any = None
+        self.installed: bool = False
+        self.veto_count: int = 0
+        self.reason: str = "not_started"
+
+    def __enter__(self) -> "NativeCbtGuard":
+        if not IS_WINDOWS or self.hwnd <= 0:
+            self.reason = "non_windows_or_empty_hwnd"
+            return self
+        dll_path = _find_native_guard_dll()
+        if not dll_path:
+            self.reason = "dll_not_built_using_no_raise"
+            return self
+        try:
+            dll = ctypes.WinDLL(dll_path)
+            dll.ic_guard_install.argtypes = (wt.HWND,)
+            dll.ic_guard_install.restype = wt.BOOL
+            dll.ic_guard_uninstall.argtypes = ()
+            dll.ic_guard_uninstall.restype = ctypes.c_long
+            ok = bool(dll.ic_guard_install(self.hwnd))
+            if ok:
+                self._dll = dll
+                self.installed = True
+                self.reason = "active"
+            else:
+                self.reason = "hook_refused_by_target"
+        except Exception as exc:  # noqa: BLE001
+            self.reason = f"load_error:{type(exc).__name__}"
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._dll is not None and self.installed:
+            try:
+                self.veto_count = int(self._dll.ic_guard_uninstall() or 0)
+            except Exception:
+                pass
+            self.installed = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "installed": self.installed,
+            "veto_count": self.veto_count,
+            "reason": self.reason,
+        }

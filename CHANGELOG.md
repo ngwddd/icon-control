@@ -1,3 +1,11 @@
+## v1.5.1 — 无缝后台体验与实战穿透版
+
+- **既有老工具透明后台路由**：在本地模式下调用 `ui_click`、`ui_invoke`、`ui_set_text`、`type_verified`（带目标 `hwnd`）自动优先走 L1 无焦点后台引擎（UIA Pattern / RichEdit TOM / Win32 消息 + No-Raise）；`screenshot_window` 自动向旁观器推帧；保留 `ICON_CONTROL_TRANSPARENT_BG=0` 开关与旧回归零破坏。
+- **CDP 引擎强化（`cdp_act`）**：新增 `launch`（独立持久化 Profile 后台静默启动本地 Chrome/Edge，登录态持久化复用）、`discover`（自动扫描本地调试端口发现浏览器/Electron）、`scroll`、`wait_for`（等待选择器或页面文字）、`new_tab` 与 `close_tab`。
+- **低成本后台观测（`bg_look`）与原生焦点卫士自动加载**：新增 `bg_look` 工具（工具总数增至 105），按 `UIA 树 → WinRT OCR → 离屏截图` 自动挑选最省 Token 的方式；`focus_guard.py` 新增 `NativeCbtGuard` 可选 DLL 线程级 `WH_CBT` 事前防闪烁加载器（缺失时优雅回退 No-Raise）。
+- **Live Preview v2 后台控制台**：`bg_preview` 新增 `pause` / `resume` 动作与网页端一键暂停/恢复按钮（`POST /pause`、`/resume`，Bearer Token 鉴权），并展示最近 30 条动作时间线（含后端、意图、结果与耗时）。
+- **环境体检修复与真机矩阵**：修复 `doctor.py` 中 `check_patch` 工具注册误报，新增 `tools/bg_matrix_probe.py` 与 `docs/v1.5/APP-MATRIX.md`。
+
 ## v1.5.0 — 后台自主运行正式版
 
 - **L1 无焦点窗口引擎（`bg_window`）**：`bg_capture` 离屏抓图（`PrintWindow(PW_RENDERFULLCONTENT)`，支持被遮挡与最小化窗口）+ `bg_act` 三级无焦点路由（UIA Pattern → RichEdit TOM Range → Win32 客户区消息 `BM_CLICK`/`EM_REPLACESEL`/`PostMessageW`）+ 无焦点后台启动 + No-Raise 焦点契约 + 跨进程窗口锁（`locks.py`）；附带可选原生线程级 `WH_CBT` 焦点卫士源码 `native/focus_guard.c`。

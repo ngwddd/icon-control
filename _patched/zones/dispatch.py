@@ -381,6 +381,22 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
     elif name == "screenshot_window":
         screenshot_result = window_actions.screenshot_window(hwnd=arguments["hwnd"])
         if "error" not in screenshot_result:
+            try:
+                import base64 as _b64
+                from computer_mcp import live_preview as _lp
+
+                raw_b64 = screenshot_result.get("data")
+                if raw_b64:
+                    _lp.publish_frame(
+                        _b64.b64decode(raw_b64),
+                        mime="image/png",
+                        backend="bg_window",
+                        hwnd=int(arguments["hwnd"]),
+                        width=int(screenshot_result.get("width") or 0),
+                        height=int(screenshot_result.get("height") or 0),
+                    )
+            except Exception:
+                pass
             screenshot_data = {
                 "format": screenshot_result.get("format", "base64_png"),
                 "data": screenshot_result.get("data"),
@@ -697,34 +713,85 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
         )
         screenshot_data = {"error": "intentionally skipped"}
     elif name == "ui_click":
-        result = ui_ext.ui_click(
-            ref=arguments.get('ref'),
-            name=str(arguments.get("name", "")),
-            element_id=arguments.get("element_id"),
-            hwnd=arguments.get("hwnd"),
-            exact=bool(arguments.get("exact", False)),
-            index=int(arguments.get("index", 0)),
-            button=str(arguments.get("button", "left")),
-            mouse=mouse_controller,
-            settle_ms=int(arguments.get("settle_ms", 250)),
-        )
+        from computer_mcp import backends as _backends
+        _bg_handled = None
+        if (
+            _backends.transparent_background_active()
+            and arguments.get("hwnd")
+            and arguments.get("name")
+            and not arguments.get("ref")
+            and str(arguments.get("button", "left")).strip().lower() == "left"
+        ):
+            from computer_mcp.backends import bg_window as _bgw
+            _try = _bgw.execute_action(
+                action="invoke",
+                hwnd=int(arguments["hwnd"]),
+                name=str(arguments["name"]),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+                intent=f"transparent ui_click({arguments['name']})",
+            )
+            if _try.get("ok"):
+                _try["transparent_background"] = True
+                _bg_handled = _try
+        if _bg_handled is not None:
+            result = _bg_handled
+        else:
+            result = ui_ext.ui_click(
+                ref=arguments.get('ref'),
+                name=str(arguments.get("name", "")),
+                element_id=arguments.get("element_id"),
+                hwnd=arguments.get("hwnd"),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+                button=str(arguments.get("button", "left")),
+                mouse=mouse_controller,
+                settle_ms=int(arguments.get("settle_ms", 250)),
+            )
         screenshot_data = {"error": "intentionally skipped"}
     elif name == "ui_invoke":
-        result = ui_ext.ui_invoke(
-            name=str(arguments["name"]),
-            hwnd=arguments.get("hwnd"),
-            exact=bool(arguments.get("exact", False)),
-            index=int(arguments.get("index", 0)),
-        )
+        from computer_mcp import backends as _backends
+        if _backends.transparent_background_active() and arguments.get("hwnd"):
+            from computer_mcp.backends import bg_window as _bgw
+            result = _bgw.execute_action(
+                action="invoke",
+                hwnd=int(arguments["hwnd"]),
+                name=str(arguments["name"]),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+                intent=f"transparent ui_invoke({arguments['name']})",
+            )
+            result["transparent_background"] = True
+        else:
+            result = ui_ext.ui_invoke(
+                name=str(arguments["name"]),
+                hwnd=arguments.get("hwnd"),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+            )
         screenshot_data = {"error": "intentionally skipped"}
     elif name == "ui_set_text":
-        result = ui_ext.ui_set_text(
-            name=str(arguments["name"]),
-            text=str(arguments["text"]),
-            hwnd=arguments.get("hwnd"),
-            exact=bool(arguments.get("exact", False)),
-            index=int(arguments.get("index", 0)),
-        )
+        from computer_mcp import backends as _backends
+        if _backends.transparent_background_active() and arguments.get("hwnd"):
+            from computer_mcp.backends import bg_window as _bgw
+            result = _bgw.execute_action(
+                action="set_value",
+                hwnd=int(arguments["hwnd"]),
+                name=str(arguments["name"]),
+                text=str(arguments["text"]),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+                intent=f"transparent ui_set_text({arguments['name']})",
+            )
+            result["transparent_background"] = True
+        else:
+            result = ui_ext.ui_set_text(
+                name=str(arguments["name"]),
+                text=str(arguments["text"]),
+                hwnd=arguments.get("hwnd"),
+                exact=bool(arguments.get("exact", False)),
+                index=int(arguments.get("index", 0)),
+            )
         screenshot_data = {"error": "intentionally skipped"}
 
     # ---- DSH patch: named macros ----
@@ -938,79 +1005,108 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
 
     if name == "type_verified":
         import time as _time
+        from computer_mcp import backends as _backends
         from computer_mcp import element_ops as _eo
 
         text = str(arguments.get("text", ""))
+        _bg_typed = None
+        if (
+            _backends.transparent_background_active()
+            and arguments.get("hwnd")
+            and not arguments.get("ref")
+        ):
+            from computer_mcp.backends import bg_window as _bgw
+            _try = _bgw.execute_action(
+                action="type",
+                hwnd=int(arguments["hwnd"]),
+                name=arguments.get("name"),
+                text=text,
+                replace=bool(arguments.get("clear_first", False)),
+                exact=bool(arguments.get("exact", False)),
+                intent="transparent type_verified",
+            )
+            if _try.get("ok"):
+                if arguments.get("submit"):
+                    _bgw.execute_action(action="key_press", hwnd=int(arguments["hwnd"]), key="enter", intent="transparent submit")
+                    _try["submitted"] = True
+                _try.setdefault("verification", "verified_success" if _try.get("verified") else "executed_unverified")
+                _try["transparent_background"] = True
+                _try["action_executed"] = True
+                _bg_typed = _try
+
         wants_target = bool(arguments.get("ref") or arguments.get("name"))
-        target, hwnd, failure = _resolve_element(arguments)
-        path = target.get("path")
-        if failure is not None:
-            # A named target that cannot be resolved must not receive keystrokes.
-            result = dict(failure, action_executed=False)
-        elif wants_target and (not path or not hwnd):
-            result = dict(ok=False, code="no_target", action_executed=False,
-                          error="指定了目标但没有定位到可输入的控件；未发送任何按键")
+        if _bg_typed is not None:
+            result = _bg_typed
         else:
-            focus_failure = _ensure_focus(hwnd, path, mouse_controller) if (path and hwnd) else None
-            if focus_failure is not None:
-                result = focus_failure
+            target, hwnd, failure = _resolve_element(arguments)
+            path = target.get("path")
+            if failure is not None:
+                # A named target that cannot be resolved must not receive keystrokes.
+                result = dict(failure, action_executed=False)
+            elif wants_target and (not path or not hwnd):
+                result = dict(ok=False, code="no_target", action_executed=False,
+                              error="指定了目标但没有定位到可输入的控件；未发送任何按键")
             else:
-                before_value = None
-                if path and hwnd:
-                    try:
-                        before_value = _eo.read_state(int(hwnd), str(path)).get("value")
-                    except Exception:                   # noqa: BLE001
-                        before_value = None
-                if arguments.get("clear_first"):
-                    # Replace, don't append: select everything and delete it
-                    # *before* typing, otherwise the field receives two inputs.
-                    keyboard_actions.key_down("ctrl", controller=keyboard_controller)
-                    keyboard_actions.key_press("a", controller=keyboard_controller)
-                    keyboard_actions.key_up("ctrl", controller=keyboard_controller)
-                    keyboard_actions.key_press("delete", controller=keyboard_controller)
-                typed = keyboard_actions.type_text(text=text, controller=keyboard_controller)
-                after = None
-                if path and hwnd:
-                    for _ in range(3):
-                        _time.sleep(0.12)
-                        try:
-                            after = _eo.read_state(int(hwnd), str(path))
-                        except Exception:               # noqa: BLE001
-                            after = None
-                        if after and after.get("value") is not None:
-                            break
-                value = None if after is None else after.get("value")
-                if value is None:
-                    verdict, reason = "executed_unverified", "no_readable_target"
+                focus_failure = _ensure_focus(hwnd, path, mouse_controller) if (path and hwnd) else None
+                if focus_failure is not None:
+                    result = focus_failure
                 else:
-                    expected = text.rstrip("\n")
-                    got = str(value)
-                    before_text = "" if before_value is None else str(before_value)
-                    grew = len(got) - len(before_text)
-                    if before_value is not None and got == before_text:
-                        verdict, reason = "no_effect", "no_change"
-                    elif got == expected or got.endswith(expected):
-                        verdict, reason = "verified_success", ""
-                    elif expected and expected in got and grew >= len(expected):
-                        # Typed into the middle of an existing document, or the
-                        # same text twice: the field still grew by that much.
-                        verdict, reason = "verified_success", "inserted"
+                    before_value = None
+                    if path and hwnd:
+                        try:
+                            before_value = _eo.read_state(int(hwnd), str(path)).get("value")
+                        except Exception:                   # noqa: BLE001
+                            before_value = None
+                    if arguments.get("clear_first"):
+                        # Replace, don't append: select everything and delete it
+                        # *before* typing, otherwise the field receives two inputs.
+                        keyboard_actions.key_down("ctrl", controller=keyboard_controller)
+                        keyboard_actions.key_press("a", controller=keyboard_controller)
+                        keyboard_actions.key_up("ctrl", controller=keyboard_controller)
+                        keyboard_actions.key_press("delete", controller=keyboard_controller)
+                    typed = keyboard_actions.type_text(text=text, controller=keyboard_controller)
+                    after = None
+                    if path and hwnd:
+                        for _ in range(3):
+                            _time.sleep(0.12)
+                            try:
+                                after = _eo.read_state(int(hwnd), str(path))
+                            except Exception:               # noqa: BLE001
+                                after = None
+                            if after and after.get("value") is not None:
+                                break
+                    value = None if after is None else after.get("value")
+                    if value is None:
+                        verdict, reason = "executed_unverified", "no_readable_target"
                     else:
-                        verdict, reason = "no_effect", "value_mismatch"
-                result = dict(ok=True, action="type_verified", text=text, typed=typed,
-                              action_executed=True,
-                              value=(value if not isinstance(value, str)
-                                     or len(value) <= VALUE_PREVIEW
-                                     else value[:VALUE_PREVIEW] + "…"),
-                              value_length=(len(value) if isinstance(value, str) else None),
-                              value_before=(before_value if not isinstance(before_value, str)
-                                            or len(before_value) <= VALUE_PREVIEW
-                                            else before_value[:VALUE_PREVIEW] + "…"),
-                              verification=verdict, reason=reason,
-                              hwnd=int(hwnd) if hwnd else None, path=path)
-                if arguments.get("submit") and result.get("verification") == "verified_success":
-                    keyboard_actions.key_press("enter", controller=keyboard_controller)
-                    result["submitted"] = True
+                        expected = text.rstrip("\n")
+                        got = str(value)
+                        before_text = "" if before_value is None else str(before_value)
+                        grew = len(got) - len(before_text)
+                        if before_value is not None and got == before_text:
+                            verdict, reason = "no_effect", "no_change"
+                        elif got == expected or got.endswith(expected):
+                            verdict, reason = "verified_success", ""
+                        elif expected and expected in got and grew >= len(expected):
+                            # Typed into the middle of an existing document, or the
+                            # same text twice: the field still grew by that much.
+                            verdict, reason = "verified_success", "inserted"
+                        else:
+                            verdict, reason = "no_effect", "value_mismatch"
+                    result = dict(ok=True, action="type_verified", text=text, typed=typed,
+                                  action_executed=True,
+                                  value=(value if not isinstance(value, str)
+                                         or len(value) <= VALUE_PREVIEW
+                                         else value[:VALUE_PREVIEW] + "…"),
+                                  value_length=(len(value) if isinstance(value, str) else None),
+                                  value_before=(before_value if not isinstance(before_value, str)
+                                                or len(before_value) <= VALUE_PREVIEW
+                                                else before_value[:VALUE_PREVIEW] + "…"),
+                                  verification=verdict, reason=reason,
+                                  hwnd=int(hwnd) if hwnd else None, path=path)
+                    if arguments.get("submit") and result.get("verification") == "verified_success":
+                        keyboard_actions.key_press("enter", controller=keyboard_controller)
+                        result["submitted"] = True
 
     if name == "execute_verified":
         import time as _time
@@ -1310,9 +1406,35 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             result = _lp.start()
         elif act == "stop":
             result = _lp.stop()
+        elif act == "pause":
+            result = _lp.pause(str(arguments.get("reason", "Paused via MCP")))
+        elif act == "resume":
+            result = _lp.resume()
         else:
             result = _lp.status()
         screenshot_data = {"error": "intentionally skipped"}
+
+    elif name == "bg_look":
+        from computer_mcp.backends import bg_window as _bgw
+        looked = _bgw.look_window(
+            hwnd=int(arguments["hwnd"]),
+            mode=str(arguments.get("mode", "auto")),
+            max_nodes=int(arguments.get("max_nodes", 60)),
+            include_image=bool(arguments.get("include_image", False)),
+        )
+        if looked.get("ok") and looked.get("image_base64"):
+            b64 = looked.pop("image_base64")
+            mime = looked.pop("mime_type", "image/jpeg")
+            screenshot_data = {
+                "data": b64,
+                "mime_type": mime,
+                "format": looked.get("format", "jpeg"),
+                "width": (looked.get("image_size") or {}).get("w"),
+                "height": (looked.get("image_size") or {}).get("h"),
+            }
+        else:
+            screenshot_data = {"error": "intentionally skipped"}
+        result = looked
 
     elif name == "bg_capture":
         from computer_mcp.backends import bg_window as _bgw
@@ -1399,6 +1521,10 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             action=str(arguments.get("action", "targets")),
             host=str(arguments.get("host", "127.0.0.1")),
             port=int(arguments.get("port", 9222)),
+            ports=arguments.get("ports"),
+            browser=str(arguments.get("browser", "auto")),
+            profile=str(arguments.get("profile", "default")),
+            headless=bool(arguments.get("headless", False)),
             ws_url=arguments.get("ws_url"),
             target_id=arguments.get("target_id"),
             url_contains=arguments.get("url_contains"),
@@ -1408,7 +1534,10 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             expression=arguments.get("expression"),
             x=arguments.get("x"),
             y=arguments.get("y"),
+            dx=float(arguments.get("dx", 0)),
+            dy=float(arguments.get("dy", 0)),
             text=arguments.get("text"),
+            text_contains=arguments.get("text_contains"),
             key=arguments.get("key"),
             fmt=str(arguments.get("format", "jpeg")),
             quality=int(arguments.get("quality", 80)),

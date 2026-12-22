@@ -2,11 +2,19 @@
 
 Windows 桌面控制 MCP：支持**后台无焦点自主运行**与受约束前台桌面控制，让 AI 通过离屏截图、UI Automation、RichEdit TOM、CDP、持久化代码 Worker、隔离席位代理及 OCR/宏操作桌面与网页。
 
-**v1.5.0 Stable** · **104 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
+**v1.5.1 Stable** · **105 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
 
-> v1.5.0 起新增四级后台优先执行架构（L1 无焦点窗口路由 / L2 隔离浏览器与 CDP + 持久化 Worker / L3 容器、VM 与 Pro 子会话代理 / L4 兼容前台模式），默认绝不静默抢占前台鼠标与焦点。详情见 [v1.5.0 发布说明](docs/v1.5/RELEASE-v1.5.0.md)。
+> v1.5.1 起老工具（`ui_click` / `ui_invoke` / `ui_set_text` / `type_verified` / `screenshot_window`）在本地模式下自动透明接入 L1 无焦点后台引擎；CDP 支持一键后台持久浏览器启动与自动端口发现；实时旁观器升级为带一键暂停/恢复与动作时间线的后台控制台。详情见 [v1.5.1 发布说明](docs/v1.5/RELEASE-v1.5.1.md)。
 
-[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.0 发布说明](docs/v1.5/RELEASE-v1.5.0.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.1 发布说明](docs/v1.5/RELEASE-v1.5.1.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+
+## v1.5.1 更新（无缝体验与实战穿透版）
+
+- **老工具透明后台路由**：本地模式（`ICON_CONTROL_POLICY=local` + `auto`/`bg_window`）下，`ui_click`、`ui_invoke`、`ui_set_text`、`type_verified` 和 `screenshot_window` 带目标 `hwnd` 调用时自动优先走 L1 无焦点后台通道，零鼠标移动、零焦点抢占。
+- **CDP 一键后台持久浏览器与网页原语补齐**：`cdp_act` 新增 `launch`（独立持久化 Profile 后台拉起 Chrome/Edge，登录态可复用）、`discover`（自动扫描本地调试端口）、`scroll`、`wait_for`、`new_tab` / `close_tab`。
+- **低成本后台观测（`bg_look`）与原生卫士加载器**：按 `精简 UIA 树 → WinRT OCR → 离屏截图` 自动挑最省 Token 的有效视图；自动检测并挂载可选 `native/focus_guard_x64.dll` 线程级 `WH_CBT` 卫士（未编译时优雅回退纯 Python No-Raise）。
+- **Live Preview v2 后台控制台**：顶部新增一键 **Pause / Resume** 暂停门禁（带 Bearer Token 校验，实时拦截 `bg_act`/`cdp_act`/`bg_worker`）与最近 30 条动作时间线。
+- **体检修复与应用矩阵实测**：修复 `doctor.py` 工具注册检查误报，并新增 `tools/bg_matrix_probe.py` 真机矩阵探针。
 
 ## v1.5.0 更新（后台自主运行正式版）
 

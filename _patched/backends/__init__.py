@@ -66,6 +66,31 @@ def configured_backend() -> str:
     return raw if raw in VALID_BACKENDS else "auto"
 
 
+def transparent_background_active() -> bool:
+    """Whether legacy tools (ui_click/ui_invoke/ui_set_text/type_verified) should
+    transparently route through the focus-safe L1 bg_window engine when a target
+    hwnd is provided.
+
+    Defaults to True under local headless policy with auto/bg_window backend,
+    and False under explicit foreground mode or legacy human-approval test runs
+    unless overridden by ICON_CONTROL_TRANSPARENT_BG.
+    """
+    override = os.environ.get("ICON_CONTROL_TRANSPARENT_BG")
+    if override is not None:
+        return override.strip().lower() not in {"0", "false", "no", "off"}
+    backend = configured_backend()
+    if backend == "bg_window":
+        return True
+    if backend == "foreground":
+        return False
+    try:
+        from computer_mcp import policy
+
+        return bool(policy.is_local())
+    except Exception:
+        return False
+
+
 def resolve_backend(requested: str | None = None, *, has_seat: bool = False) -> str:
     """Resolve effective backend without ever silently degrading to foreground."""
     choice = (requested or configured_backend()).strip().lower()

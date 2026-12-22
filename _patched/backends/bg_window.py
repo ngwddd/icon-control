@@ -629,6 +629,21 @@ def execute_action(
     lock_timeout: float = 5.0,
 ) -> dict[str, Any]:
     """Execute a focus-safe background action on a window without stealing mouse or focus."""
+    started = time.perf_counter()
+    try:
+        from computer_mcp import live_preview
+
+        if live_preview.is_paused():
+            return {
+                "ok": False,
+                "cancelled": True,
+                "paused": True,
+                "code": "execution_cancelled",
+                "error": "Background execution is paused from Live Preview console",
+            }
+    except Exception:
+        pass
+
     act = str(action or "").strip().lower()
     if act == "launch":
         if not command:
@@ -653,7 +668,7 @@ def execute_action(
         return {"ok": False, "code": "window_locked", "error": str(exc)}
 
     try:
-        with lock_ctx:
+        with lock_ctx, focus_guard.NativeCbtGuard(hwnd_i) as cbt_guard:
             snap = focus_guard.snapshot(hwnd_i)
             pid = focus_guard.window_pid(hwnd_i)
             title = _window_title(hwnd_i)
@@ -802,6 +817,7 @@ def execute_action(
                     outcome = {"ok": False, "code": "invalid_argument", "error": f"Unsupported bg_act action: {act!r}"}
 
             no_raise = focus_guard.enforce(hwnd_i, snap, pid=pid)
+            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
             result: dict[str, Any] = dict(outcome or {"ok": False, "error": "No action executed"})
             result.update(
                 backend="bg_window",
@@ -810,6 +826,8 @@ def execute_action(
                 title=title,
                 intent=intent,
                 no_raise=no_raise,
+                native_guard=cbt_guard.to_dict(),
+                elapsed_ms=elapsed_ms,
             )
 
             try:
@@ -822,6 +840,8 @@ def execute_action(
                     title=title,
                     intent=intent,
                     cursor=cursor_hint,
+                    outcome="ok" if result.get("ok") else str(result.get("code") or "failed"),
+                    elapsed_ms=elapsed_ms,
                 )
             except Exception:
                 pass
@@ -835,3 +855,132 @@ def execute_action(
             return result
     except locks.WindowLockError as exc:
         return {"ok": False, "code": "window_locked", "error": str(exc)}
+
+
+def look_window(
+    hwnd: int,
+    *,
+    mode: str = "auto",
+    max_nodes: int = 60,
+    include_image: bool = False,
+) -> dict[str, Any]:
+    """Low-cost focus-safe background window observation (UIA text -> OCR -> offscreen image)."""
+    if not IS_WINDOWS or user32 is None:
+        return {"ok": False, "code": "background_unavailable", "error": "bg_look requires Windows"}
+    hwnd_i = int(hwnd or 0)
+    if hwnd_i <= 0 or not user32.IsWindow(hwnd_i):
+        return {"ok": False, "code": "no_target", "error": f"Invalid window handle: {hwnd_i}"}
+
+    started = time.perf_counter()
+    chosen_mode = str(mode or "auto").strip().lower()
+    title = _window_title(hwnd_i)
+    cls = _class_name(hwnd_i)
+    controls: list[dict[str, Any]] = []
+
+    if chosen_mode in ("auto", "uia"):
+        try:
+            import uiautomation as auto
+
+            root = auto.ControlFromHandle(hwnd_i)
+            if root is not None:
+                budget = max(5, min(200, int(max_nodes)))
+
+                def _collect(ctrl, depth: int = 0) -> None:
+                    if depth > 6 or len(controls) >= budget:
+                        return
+                    try:
+                        cname = (ctrl.Name or "").strip()
+                        ctype = str(getattr(ctrl, "ControlTypeName", "") or "")
+                    except Exception:
+                        cname, ctype = "", ""
+                    if cname or ctype in ("EditControl", "ButtonControl", "DocumentControl", "ListItemControl"):
+                        val = None
+                        try:
+                            vp = ctrl.GetValuePattern()
+                            if vp is not None:
+                                v = vp.Value
+                                if isinstance(v, str):
+                                    val = v[:200]
+                        except Exception:
+                            pass
+                        rect = None
+                        try:
+                            r = ctrl.BoundingRectangle
+                            rect = [int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)]
+                        except Exception:
+                            pass
+                        controls.append({
+                            "index": len(controls),
+                            "name": cname[:120],
+                            "type": ctype,
+                            "value": val,
+                            "rect": rect,
+                        })
+                    try:
+                        child = ctrl.GetFirstChildControl()
+                        while child is not None and len(controls) < budget:
+                            _collect(child, depth + 1)
+                            child = child.GetNextSiblingControl()
+                    except Exception:
+                        return
+
+                _collect(root)
+        except Exception:
+            pass
+
+    if chosen_mode == "uia" or (chosen_mode == "auto" and len(controls) >= 3 and not include_image):
+        return {
+            "ok": True,
+            "success": True,
+            "backend": "bg_window",
+            "action": "bg_look",
+            "strategy": "uia_tree",
+            "hwnd": hwnd_i,
+            "title": title,
+            "class_name": cls,
+            "control_count": len(controls),
+            "controls": controls,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+
+    ocr_lines: list[dict[str, Any]] = []
+    if chosen_mode in ("auto", "ocr"):
+        try:
+            from computer_mcp import ocr_ext
+
+            ocr_res = ocr_ext.ocr_read(hwnd=hwnd_i, max_lines=60)
+            if isinstance(ocr_res, dict) and ocr_res.get("ok"):
+                ocr_lines = list(ocr_res.get("lines") or [])
+        except Exception:
+            ocr_lines = []
+
+    if chosen_mode == "ocr" or (chosen_mode == "auto" and len(ocr_lines) >= 2 and not include_image):
+        return {
+            "ok": True,
+            "success": True,
+            "backend": "bg_window",
+            "action": "bg_look",
+            "strategy": "uia+ocr" if controls else "ocr",
+            "hwnd": hwnd_i,
+            "title": title,
+            "class_name": cls,
+            "control_count": len(controls),
+            "controls": controls[:20],
+            "ocr_count": len(ocr_lines),
+            "ocr_lines": ocr_lines[:40],
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+
+    shot = capture_window_offscreen(hwnd_i, scale=0.6, include_image=True, publish_preview=True)
+    if not shot.get("ok"):
+        return shot
+    shot.update(
+        action="bg_look",
+        strategy="offscreen_image",
+        control_count=len(controls),
+        controls=controls[:20],
+        ocr_count=len(ocr_lines),
+        ocr_lines=ocr_lines[:20],
+        elapsed_ms=round((time.perf_counter() - started) * 1000.0, 2),
+    )
+    return shot
