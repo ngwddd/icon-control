@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "icon-control"
-version = "1.4.6"
+version = "1.50.0rc1"
 description = "Windows desktop MCP with authenticated, cancellable execution"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -29,7 +29,7 @@ icon-control = "computer_mcp.launcher:main"
 
 [tool.setuptools]
 package-dir = {computer_mcp = "_patched"}
-packages = ["computer_mcp", "computer_mcp.actions", "computer_mcp.core",
+packages = ["computer_mcp", "computer_mcp.actions", "computer_mcp.backends", "computer_mcp.core",
  "computer_mcp.dataset", "computer_mcp.dataset.importers", "computer_mcp.zones",
  "computer_mcp.zones.z0_governance", "computer_mcp.zones.z1_capture", "computer_mcp.zones.z2_sense",
  "computer_mcp.zones.z3_act", "computer_mcp.zones.z4_compose", "computer_mcp.zones.z5_memory",

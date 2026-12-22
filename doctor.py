@@ -344,6 +344,32 @@ def check_memory() -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# 7. 后台自主运行能力矩阵（v1.50+）
+# --------------------------------------------------------------------------- #
+def check_background_backends() -> list[dict]:
+    out: list[dict] = []
+    try:
+        from computer_mcp import backends
+        mat = backends.capabilities_matrix()
+        edition = mat.get("os") or {}
+        ed_label = f"{edition.get('product_name') or 'Windows'} ({edition.get('edition_id') or 'unknown'}, build {edition.get('build') or '?'})"
+        out.append(_r("系统版本", "ok", ed_label))
+        bg = (mat.get("backends") or {}).get("bg_window") or {}
+        out.append(_r("后台无焦点引擎(L1)", "ok" if bg.get("available") else "warn",
+                      "可用（PrintWindow + UIA/TOM/Win32 + No-Raise）" if bg.get("available") else "不可用"))
+        cs = (mat.get("backends") or {}).get("child_session") or {}
+        out.append(_r("独立子会话(L3-Pro)", "ok" if cs.get("available") else "warn",
+                      "支持（Win Pro/Ent/Edu）" if cs.get("available") else "当前家庭版不支持",
+                      "" if cs.get("available") else "家庭版请使用 L1 后台无焦点引擎或 L3 remote_seat（Docker/VM）"))
+        rs = (mat.get("backends") or {}).get("remote_seat") or {}
+        out.append(_r("隔离席位代理(L3)", "ok" if rs.get("connected") else "ok",
+                      f"已连接 ({(rs.get('seat') or {}).get('url')})" if rs.get("connected") else "就绪（未连接远端 seat-agent）"))
+    except Exception as exc:  # noqa: BLE001
+        out.append(_r("后台运行能力", "unknown", f"{exc}"))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true", help="输出 JSON")
@@ -351,7 +377,8 @@ def main() -> int:
 
     results: list[dict] = []
     for fn in (check_identity, check_display, check_input,
-               check_drivers, check_patch, check_memory):
+               check_drivers, check_patch, check_memory,
+               check_background_backends):
         try:
             results.extend(fn())
         except Exception as exc:  # noqa: BLE001

@@ -8,6 +8,7 @@ REFUSAL_CODES = frozenset({
     'ambiguous', 'ambiguous_target', 'offscreen_target', 'out_of_screen',
     'target_occluded', 'target_unverified', 'target_changed', 'stale_element',
     'text_not_found', 'pointer_contract_unsupported', 'no_target', 'focus_failed',
+    'background_unavailable', 'focus_guard_refused', 'seat_unavailable', 'window_locked',
 })
 MUTATIONS = frozenset({'input', 'text_entry', 'window', 'window_close', 'compose',
                        'process', 'clipboard_write', 'file_write', 'file_delete',

@@ -316,6 +316,41 @@ SPECS: list[ToolSpec] = [
             'settle_ms': {'type': 'integer', 'default': 120},
         }, 'required': ['query']},
     ),
+    ToolSpec(
+        name='bg_act',
+        effects=('input', 'text_entry'),
+        zone='Z3',
+        description='Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch) without moving the physical cursor or stealing foreground focus. Refuses unsupported surfaces with background_unavailable.',
+        read_only=False,
+        schema={
+            'type': 'object',
+            'properties': {
+                'action': {
+                    'type': 'string',
+                    'enum': ['click', 'double_click', 'right_click', 'type', 'key_press', 'scroll', 'invoke', 'set_value', 'toggle', 'select', 'launch'],
+                },
+                'hwnd': {'type': 'integer', 'description': 'Target window handle (required except for launch)'},
+                'x': {'type': 'number'},
+                'y': {'type': 'number'},
+                'frame_id': {'type': 'string', 'description': 'Frame id from bg_capture for image-coordinate mapping'},
+                'name': {'type': 'string', 'description': 'UIA control name for semantic patterns'},
+                'text': {'type': 'string', 'description': 'Text for type or set_value'},
+                'key': {'type': 'string', 'description': 'Key name for key_press'},
+                'dy': {'type': 'integer', 'default': 0},
+                'dx': {'type': 'integer', 'default': 0},
+                'replace': {'type': 'boolean', 'default': False},
+                'exact': {'type': 'boolean', 'default': False},
+                'index': {'type': 'integer', 'default': 0},
+                'command': {'oneOf': [{'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}]},
+                'cwd': {'type': 'string'},
+                'minimized': {'type': 'boolean', 'default': True},
+                'intent': {'type': 'string', 'default': ''},
+                'capture_after': {'type': 'boolean', 'default': False},
+            },
+            'required': ['action'],
+            'additionalProperties': False,
+        },
+    ),
 ]
 
 # Additive v1.3 input: legacy name-based callers remain valid.

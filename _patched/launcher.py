@@ -76,7 +76,7 @@ def initialize(bridge_port=None, register_ui=False):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio'],nargs='?',default='stdio')
+    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio','seat-agent'],nargs='?',default='stdio')
     parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--bridge-port',type=int)
     parser.add_argument('--register-ui',action='store_true')
@@ -95,6 +95,8 @@ def main():
                         help='Select the headless web browser (default: chromium)')
     parser.add_argument('--browser-preview', action='store_true',
                         help='Serve a read-only local live preview for this web session')
+    parser.add_argument('--backend', choices=['auto', 'bg_window', 'cdp_browser', 'remote_seat', 'bg_desktop', 'foreground'],
+                        help='Default execution backend for config generation (v1.50+)')
     args=parser.parse_args()
     if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-allow-origin requires browser-stdio --browser-web')
@@ -135,11 +137,16 @@ def main():
         parser.error('Native desktop mode requires Windows. Use browser-stdio for isolated web operation.')
     if args.command=='config':
         # No credential provisioning, grants or stop-state changes.
-        from computer_mcp import policy
+        from computer_mcp import policy, backends
+        env = dict(ICON_CONTROL_HOME=str(security.data_home()),
+                   ICON_CONTROL_POLICY=args.policy or policy.mode())
+        if args.backend:
+            env['ICON_CONTROL_BACKEND'] = args.backend
+        elif backends.configured_backend() != 'auto':
+            env['ICON_CONTROL_BACKEND'] = backends.configured_backend()
         client = dict(command=str(Path(sys.executable).absolute()),
                       args=['-m', 'computer_mcp.launcher', 'stdio'],
-                      env=dict(ICON_CONTROL_HOME=str(security.data_home()),
-                               ICON_CONTROL_POLICY=args.policy or policy.mode()))
+                      env=env)
         print(json.dumps({'mcpServers': {'icon-control': client}}, ensure_ascii=False, indent=2))
         return 0
     if args.command=='init':print(json.dumps(initialize(args.bridge_port,args.register_ui)));return 0
@@ -157,6 +164,7 @@ def main():
     from computer_mcp import process_registry
     process_registry.register_current()
     if args.command=='http':asyncio.run(mcp.run_http(args.host,args.port))
+    elif args.command=='seat-agent':asyncio.run(mcp.run_http(args.host,args.port))
     else:
         # v1.4.0 headless: the local policy needs no consent host, no tray and
         # no bridge. Only the human-approval mode starts that background host.

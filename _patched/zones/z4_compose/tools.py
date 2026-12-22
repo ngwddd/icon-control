@@ -97,5 +97,29 @@ SPECS: list[ToolSpec] = [
                                'description': '检查"不存在"时最多读多少个控件；被截断的扫描不能证明不存在'},
         }, 'required': ['action']},
     ),
+    ToolSpec(
+        name='seat_call',
+        effects=('compose', 'input'),
+        read_actions=('status',),
+        action_default='status',
+        zone='Z4',
+        description='Manage or forward MCP tool calls to an isolated seat-agent (Docker/WSL2 container, headless Windows VM, or Pro Child Session) without touching the host desktop.',
+        read_only=False,
+        schema={
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['status', 'connect', 'disconnect', 'call'], 'default': 'status'},
+                'url': {'type': 'string', 'description': 'Seat agent base URL (e.g. http://127.0.0.1:8765)'},
+                'token': {'type': 'string', 'description': 'Bearer token for the seat agent'},
+                'kind': {'type': 'string', 'enum': ['docker', 'wsl2', 'vm', 'child_session', 'remote'], 'default': 'vm'},
+                'label': {'type': 'string', 'default': 'default'},
+                'verify': {'type': 'boolean', 'default': True},
+                'tool': {'type': 'string', 'description': 'Remote MCP tool name to invoke when action=call'},
+                'arguments': {'type': 'object', 'description': 'Arguments forwarded to the remote tool'},
+                'timeout': {'type': 'number', 'default': 30.0},
+            },
+            'additionalProperties': False,
+        },
+    ),
 
 ]

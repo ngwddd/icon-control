@@ -1,3 +1,13 @@
+## v1.50.0rc1 — 后台自主运行架构（第一轮预览版）
+
+- 新增四级统一执行后端路由（`computer_mcp.backends`），默认后台优先，绝不静默抢占前台鼠标与焦点。
+- **L1 无焦点窗口引擎（`bg_window`）**：支持 `PrintWindow(PW_RENDERFULLCONTENT)` 离屏抓图（遮挡/最小化均可抓）、UIA 无焦点 Pattern、RichEdit TOM Range 写入、Win32 客户区消息直达（`BM_CLICK`/`EM_REPLACESEL`/`PostMessageW`）、无焦点后台启动与 No-Raise 契约。
+- **跨进程窗口锁（`locks.py`）**：支持多 Agent 并发操控不同后台窗口，带死进程检测与超时回收。
+- **L3 隔离席位代理（`remote_seat` + `seat-agent`）**：支持对接 Docker/WSL2 沙箱、无头 Windows VM 与 Pro 版独立子会话，透传全部 MCP 工具；附带 `tools/sandbox/` 容器与 VM 接入模板及轻量 `CreateDesktopW` 隐藏桌面承载。
+- **通用实时旁观器（`live_preview`）**：泛化自 v1.4.6 浏览器预览，支持查看后台窗口画面、虚拟 AI 光标与实时操作 `intent`，带本机回环 Bearer Token 鉴权。
+- 新增 5 个后台原语工具（`bg_status`、`bg_preview`、`bg_capture`、`bg_act`、`seat_call`，工具总数 102），新增拒绝码 `background_unavailable`、`focus_guard_refused`、`seat_unavailable`、`window_locked`。
+- `doctor.py` 新增 Windows 版本探测与 L1–L4 后台能力矩阵体检；新增 AST 静态门禁测试保证后台模块零调用前台抢焦点 API。
+
 ## v1.4.6 — 独立网页与实时预览
 
 - 新增可选的只读浏览器预览，显示独立页面和 AI 虚拟光标。

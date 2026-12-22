@@ -1,0 +1,24 @@
+# Icon Control v1.50 · Isolated Seat Sandbox (Plan B / L3 Template)
+# Provides an isolated Linux GUI + Playwright seat container for cross-platform
+# web/script automation without touching the host desktop.
+FROM python:3.12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DISPLAY=:99 \
+    ICON_CONTROL_POLICY=local \
+    ICON_CONTROL_BACKEND=foreground
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xvfb x11-utils fluxbox curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY . /app
+
+RUN pip install --no-cache-dir ".[browser]" \
+    && python -m playwright install --with-deps chromium
+
+EXPOSE 8765
+
+# Start Xvfb virtual display and launch icon-control browser/seat server.
+CMD ["sh", "-c", "Xvfb :99 -screen 0 1280x800x24 & sleep 1 && exec python -m computer_mcp.launcher seat-agent --host 0.0.0.0 --port 8765"]

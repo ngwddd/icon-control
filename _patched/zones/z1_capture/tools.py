@@ -86,4 +86,23 @@ SPECS: list[ToolSpec] = [
         read_only=False,
         schema={'type': 'object', 'properties': {'action': {'type': 'string', 'enum': ['run', 'start', 'status', 'stop', 'selfcheck']}, 'id': {'type': 'integer'}, 'track': {'type': 'object'}, 'recipe': {'type': 'string'}, 'hwnd': {'type': 'integer'}, 'max_total_s': {'type': 'number'}, 'wait_s': {'type': 'number'}, 'seconds': {'type': 'number'}}, 'required': ['action'], 'additionalProperties': False},
     ),
+    ToolSpec(
+        name='bg_capture',
+        effects=('screen_read',),
+        zone='Z1',
+        description='Capture a window offscreen via PrintWindow(PW_RENDERFULLCONTENT) without stealing focus or moving the mouse. Works while occluded or minimized and feeds the live preview.',
+        read_only=True,
+        schema={
+            'type': 'object',
+            'properties': {
+                'hwnd': {'type': 'integer', 'description': 'Target window handle'},
+                'scale': {'type': 'number', 'default': 0.75},
+                'format': {'type': 'string', 'enum': ['jpeg', 'png'], 'default': 'jpeg'},
+                'quality': {'type': 'integer', 'default': 80},
+                'include_image': {'type': 'boolean', 'default': True},
+            },
+            'required': ['hwnd'],
+            'additionalProperties': False,
+        },
+    ),
 ]
