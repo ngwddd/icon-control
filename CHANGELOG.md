@@ -1,3 +1,11 @@
+## v1.50.0 — 后台自主运行正式版
+
+- **L1 无焦点窗口引擎（`bg_window`）**：`bg_capture` 离屏抓图（`PrintWindow(PW_RENDERFULLCONTENT)`，支持被遮挡与最小化窗口）+ `bg_act` 三级无焦点路由（UIA Pattern → RichEdit TOM Range → Win32 客户区消息 `BM_CLICK`/`EM_REPLACESEL`/`PostMessageW`）+ 无焦点后台启动 + No-Raise 焦点契约 + 跨进程窗口锁（`locks.py`）；附带可选原生线程级 `WH_CBT` 焦点卫士源码 `native/focus_guard.c`。
+- **L2 零依赖 CDP 后台直连（`cdp_act`）+ 持久化执行 Worker（`bg_worker`）**：纯 Python 回环 HTTP + RFC6455 WebSocket 直连本地 Chrome/Edge/Electron，完全不激活窗口即可点击、输入、查询 DOM 与后台截图；持久化 AST 沙箱 Worker 将多步“观测→操作→验证”压缩为单次调用。
+- **L3 隔离席位代理（`seat_call` + `seat-agent`）与隐藏桌面（`CreateDesktopW`）**：支持对接 Docker/WSL2 沙箱、无头 Windows VM 及 Pro 版独立子会话，透传全部 MCP 工具；提供 `tools/sandbox/` 模板。
+- **通用只读实时旁观器（`bg_preview`）**：泛化自 v1.4.6 浏览器预览，支持查看 `bg_window`、`cdp_browser` 与 `remote_seat` 帧流、AI 虚拟光标及 `intent` 状态条。
+- **契约与质量门禁**：桌面工具扩充至 104 个（新增 `bg_status`、`bg_preview`、`bg_capture`、`bg_act`、`cdp_act`、`bg_worker`、`seat_call`），新增拒绝码 `background_unavailable`、`focus_guard_refused`、`seat_unavailable`、`window_locked`；AST 静态门禁强断言后台模块零调用前台抢焦点 API；`doctor.py` 新增 Windows 版本与 L1–L4 能力矩阵体检。
+
 ## v1.50.0rc1 — 后台自主运行架构（第一轮预览版）
 
 - 新增四级统一执行后端路由（`computer_mcp.backends`），默认后台优先，绝不静默抢占前台鼠标与焦点。

@@ -32,7 +32,7 @@ INPUT_TOOLS = frozenset({
     "mouse_move", "scroll", "type", "key_press", "key_down", "key_up",
     "batch", "ui_click", "ui_invoke", "ui_set_text",
     "macro_run", "click_text", "click_template", "hover_probe",
-    "bg_act", "seat_call",
+    "bg_act", "seat_call", "cdp_act", "bg_worker",
 })
 
 # 判断胶囊所在位置（GUI 输入框工具栏；从宽到窄多次尝试）

@@ -121,5 +121,24 @@ SPECS: list[ToolSpec] = [
             'additionalProperties': False,
         },
     ),
+    ToolSpec(
+        name='bg_worker',
+        effects=('compose', 'input', 'screen_read'),
+        read_actions=('status',),
+        action_default='status',
+        zone='Z4',
+        description='Run a bounded, AST-guarded Python snippet in a persistent background worker with `state`, `bg`, `cdp`, `seat`, `sleep`, and `wait_until` helpers to collapse multi-step background loops into one call.',
+        read_only=False,
+        schema={
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['run', 'status', 'reset'], 'default': 'run'},
+                'code': {'type': 'string', 'description': 'Python snippet executed when action=run; assign output to `result`'},
+                'timeout_s': {'type': 'number', 'default': 15.0},
+                'intent': {'type': 'string', 'default': ''},
+            },
+            'additionalProperties': False,
+        },
+    ),
 
 ]

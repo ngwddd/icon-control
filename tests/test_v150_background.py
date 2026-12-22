@@ -14,8 +14,8 @@ from unittest.mock import MagicMock, patch
 from urllib import error as urlerror, request as urlrequest
 
 from authority_fixture import AuthorityCase
-from computer_mcp import backends, live_preview, locks, result_outcome, tool_manifest, tool_registry
-from computer_mcp.backends import bg_window, focus_guard, remote_seat
+from computer_mcp import backends, live_preview, locks, result_outcome, tool_manifest, tool_registry, worker
+from computer_mcp.backends import bg_window, cdp_backend, focus_guard, remote_seat
 from computer_mcp.input_guard import KeyboardController, MouseController
 from computer_mcp.zones.dispatch import ComputerState, dispatch
 
@@ -44,7 +44,11 @@ class StaticFocusSafetyGateTests(unittest.TestCase):
     """Hard AST gate: background modules must never call foreground-hijacking APIs."""
 
     def test_background_modules_never_reference_foreground_hijack_apis(self):
-        for rel in ("_patched/backends/bg_window.py", "_patched/backends/focus_guard.py"):
+        for rel in (
+            "_patched/backends/bg_window.py",
+            "_patched/backends/focus_guard.py",
+            "_patched/backends/cdp_backend.py",
+        ):
             path = ROOT / rel
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             found = set()
@@ -59,9 +63,9 @@ class StaticFocusSafetyGateTests(unittest.TestCase):
 class ManifestAndContractTests(unittest.TestCase):
     def test_v150_tools_are_registered_and_match_manifest(self):
         self.assertEqual(set(tool_manifest.validate_registry()), set(tool_registry.TOOLS))
-        for name in ("bg_status", "bg_preview", "bg_capture", "bg_act", "seat_call"):
+        for name in ("bg_status", "bg_preview", "bg_capture", "bg_act", "seat_call", "cdp_act", "bg_worker"):
             self.assertIsNotNone(tool_registry.get(name), f"Missing tool: {name}")
-        self.assertEqual(len(tool_registry.all_tools()), 102)
+        self.assertEqual(len(tool_registry.all_tools()), 104)
 
     def test_new_refusal_codes_normalize_to_refused(self):
         for code in ("background_unavailable", "focus_guard_refused", "seat_unavailable", "window_locked"):
@@ -258,6 +262,184 @@ class DispatchIntegrationTests(AuthorityCase, unittest.TestCase):
         finally:
             stopped = _run("bg_preview", action="stop")["result"]
             self.assertFalse(stopped["running"])
+
+
+class CdpBackendTests(unittest.TestCase):
+    """End-to-end loopback RFC6455 WebSocket + HTTP CDP protocol tests."""
+
+    def setUp(self):
+        import base64
+        import hashlib
+        import socket
+        import struct
+
+        self.received_methods: list[str] = []
+        self._stop = threading.Event()
+        self.ws_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.ws_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.ws_sock.bind(("127.0.0.1", 0))
+        self.ws_sock.listen(5)
+        self.ws_sock.settimeout(0.2)
+        self.ws_port = self.ws_sock.getsockname()[1]
+
+        def _send_ws(conn, text: str):
+            data = text.encode("utf-8")
+            hdr = bytearray([0x81])
+            if len(data) < 126:
+                hdr.append(len(data))
+            else:
+                hdr.append(126)
+                hdr.extend(struct.pack("!H", len(data)))
+            conn.sendall(bytes(hdr) + data)
+
+        def _recv_exact(conn, n: int) -> bytes:
+            buf = bytearray()
+            while len(buf) < n:
+                chunk = conn.recv(n - len(buf))
+                if not chunk:
+                    raise EOFError()
+                buf.extend(chunk)
+            return bytes(buf)
+
+        def _ws_loop():
+            while not self._stop.is_set():
+                try:
+                    conn, _ = self.ws_sock.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                with conn:
+                    raw = b""
+                    while b"\r\n\r\n" not in raw:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        raw += chunk
+                    key = ""
+                    for line in raw.decode("iso-8859-1").split("\r\n"):
+                        if line.lower().startswith("sec-websocket-key:"):
+                            key = line.split(":", 1)[1].strip()
+                    accept = base64.b64encode(
+                        hashlib.sha1((key + cdp_backend._WS_GUID).encode("ascii")).digest()
+                    ).decode("ascii")
+                    conn.sendall(
+                        f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                        f"Connection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode("ascii")
+                    )
+                    try:
+                        while True:
+                            b1, b2 = _recv_exact(conn, 2)
+                            ln = b2 & 0x7F
+                            if ln == 126:
+                                ln = struct.unpack("!H", _recv_exact(conn, 2))[0]
+                            mask = _recv_exact(conn, 4)
+                            payload = bytes(b ^ mask[i & 3] for i, b in enumerate(_recv_exact(conn, ln)))
+                            msg = json.loads(payload.decode("utf-8"))
+                            method = msg["method"]
+                            self.received_methods.append(method)
+                            if method == "Runtime.evaluate":
+                                res = {"result": {"value": {"x": 50, "y": 60}}}
+                            elif method == "Page.captureScreenshot":
+                                res = {"data": base64.b64encode(b"FAKEJPEG").decode("ascii")}
+                            else:
+                                res = {"frameId": "F1"}
+                            _send_ws(conn, json.dumps({"id": msg["id"], "result": res}))
+                    except Exception:
+                        pass
+
+        self.ws_thread = threading.Thread(target=_ws_loop, daemon=True)
+        self.ws_thread.start()
+
+        ws_port = self.ws_port
+
+        class _JsonHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def do_GET(self):  # noqa: N802
+                if self.path == "/json/list":
+                    body = json.dumps([{
+                        "id": "tab-1",
+                        "type": "page",
+                        "title": "Demo App",
+                        "url": "https://example.local/app",
+                        "webSocketDebuggerUrl": f"ws://127.0.0.1:{ws_port}/devtools/page/tab-1",
+                    }]).encode("utf-8")
+                else:
+                    body = json.dumps({"Browser": "MockChrome/132"}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.http_srv = ThreadingHTTPServer(("127.0.0.1", 0), _JsonHandler)
+        self.http_port = self.http_srv.server_address[1]
+        self.http_thread = threading.Thread(target=self.http_srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        self.http_thread.start()
+
+    def tearDown(self):
+        self._stop.set()
+        self.ws_sock.close()
+        self.http_srv.shutdown()
+        self.http_srv.server_close()
+
+    def test_cdp_rejects_non_loopback_host(self):
+        res = cdp_backend.list_targets(host="192.168.1.99", port=9222)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "background_unavailable")
+
+    def test_cdp_targets_click_type_and_capture(self):
+        targets = cdp_backend.execute(action="targets", port=self.http_port)
+        self.assertTrue(targets["ok"])
+        self.assertEqual(targets["count"], 1)
+
+        clicked = cdp_backend.execute(action="click", port=self.http_port, selector="#go", intent="CDP bg click")
+        self.assertTrue(clicked["ok"])
+        self.assertIn("Input.dispatchMouseEvent", self.received_methods)
+
+        typed = cdp_backend.execute(action="type", port=self.http_port, selector="#box", text="你好 CDP")
+        self.assertTrue(typed["ok"])
+        self.assertIn("Input.insertText", self.received_methods)
+
+        cap = cdp_backend.execute(action="capture", port=self.http_port, include_image=True)
+        self.assertTrue(cap["ok"])
+        self.assertGreater(cap["size_bytes"], 0)
+
+
+class PersistentWorkerTests(AuthorityCase, unittest.TestCase):
+    fixture_authorized = True
+
+    def setUp(self):
+        super().setUp()
+        worker.worker().reset()
+
+    def test_worker_persists_state_and_rejects_unsafe_code(self):
+        r1 = _run("bg_worker", action="run", code="state['count'] = 41\nprint('step1')\nresult = state['count'] + 1")["result"]
+        self.assertTrue(r1["ok"])
+        self.assertEqual(r1["result"], 42)
+        self.assertEqual(r1["logs"], ["step1"])
+
+        r2 = _run("bg_worker", action="run", code="result = state['count'] * 2")["result"]
+        self.assertTrue(r2["ok"])
+        self.assertEqual(r2["result"], 82)
+
+        for bad_code in (
+            "import ctypes\nresult = 1",
+            "import subprocess\nresult = 1",
+            "x = ().__class__.__subclasses__()",
+            "open('secret.txt')",
+        ):
+            bad = _run("bg_worker", action="run", code=bad_code)["result"]
+            self.assertFalse(bad["ok"])
+            self.assertEqual(bad["code"], "invalid_argument")
+            self.assertEqual(bad["outcome"], "refused")
+
+    def test_worker_enforces_cooperative_timeout(self):
+        res = _run("bg_worker", action="run", code="sleep(5)", timeout_s=0.5)["result"]
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "timeout")
 
 
 if __name__ == "__main__":

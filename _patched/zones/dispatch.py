@@ -1392,6 +1392,58 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             result = {"ok": True, "success": True, "seat": mgr.status()}
         screenshot_data = {"error": "intentionally skipped"}
 
+    elif name == "cdp_act":
+        from computer_mcp.backends import cdp_backend as _cdp
+        include_img = bool(arguments.get("include_image", True))
+        res = _cdp.execute(
+            action=str(arguments.get("action", "targets")),
+            host=str(arguments.get("host", "127.0.0.1")),
+            port=int(arguments.get("port", 9222)),
+            ws_url=arguments.get("ws_url"),
+            target_id=arguments.get("target_id"),
+            url_contains=arguments.get("url_contains"),
+            title_contains=arguments.get("title_contains"),
+            url=arguments.get("url"),
+            selector=arguments.get("selector"),
+            expression=arguments.get("expression"),
+            x=arguments.get("x"),
+            y=arguments.get("y"),
+            text=arguments.get("text"),
+            key=arguments.get("key"),
+            fmt=str(arguments.get("format", "jpeg")),
+            quality=int(arguments.get("quality", 80)),
+            include_image=include_img,
+            intent=str(arguments.get("intent", "")),
+            timeout=float(arguments.get("timeout", 10.0)),
+        )
+        if res.get("ok") and include_img and res.get("image_base64"):
+            b64 = res.pop("image_base64")
+            mime = res.pop("mime_type", "image/jpeg")
+            screenshot_data = {
+                "data": b64,
+                "mime_type": mime,
+                "format": res.get("format", "jpeg"),
+            }
+        else:
+            screenshot_data = {"error": "intentionally skipped"}
+        result = res
+
+    elif name == "bg_worker":
+        from computer_mcp import worker as _worker
+        act = str(arguments.get("action", "run")).strip().lower()
+        w = _worker.worker()
+        if act == "status":
+            result = w.status()
+        elif act == "reset":
+            result = w.reset()
+        else:
+            result = w.run(
+                code=str(arguments.get("code", "")),
+                timeout_s=float(arguments.get("timeout_s", 15.0)),
+                intent=str(arguments.get("intent", "")),
+            )
+        screenshot_data = {"error": "intentionally skipped"}
+
 
     if _is_input:
         _ctl.quiet()
