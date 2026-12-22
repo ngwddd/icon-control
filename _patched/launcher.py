@@ -76,7 +76,7 @@ def initialize(bridge_port=None, register_ui=False):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio','seat-agent'],nargs='?',default='stdio')
+    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio','seat-agent','dashboard','setup','seat'],nargs='?',default='stdio')
     parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--bridge-port',type=int)
     parser.add_argument('--register-ui',action='store_true')
@@ -96,7 +96,16 @@ def main():
     parser.add_argument('--browser-preview', action='store_true',
                         help='Serve a read-only local live preview for this web session')
     parser.add_argument('--backend', choices=['auto', 'bg_window', 'cdp_browser', 'remote_seat', 'bg_desktop', 'foreground'],
-                        help='Default execution backend for config generation (v1.5.0+)')
+                        help='Default execution backend for config/setup generation (v1.5.0+)')
+    parser.add_argument('--client', choices=['claude-desktop', 'claude-code', 'cursor', 'antigravity', 'codex'],
+                        help='Target MCP client for `icon-control setup`')
+    parser.add_argument('--dry-run', action='store_true', help='Preview config changes without writing')
+    parser.add_argument('--undo', action='store_true', help='Restore latest client config backup')
+    parser.add_argument('--no-open', action='store_true', help='Do not open browser automatically for dashboard')
+    parser.add_argument('--seat-action', choices=['status', 'up', 'down', 'list'], default='status',
+                        help='Action for `icon-control seat`')
+    parser.add_argument('--seat-driver', choices=['auto', 'wsl', 'docker'], default='auto',
+                        help='Isolated seat driver for `icon-control seat --seat-action up`')
     args=parser.parse_args()
     if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-allow-origin requires browser-stdio --browser-web')
@@ -148,6 +157,48 @@ def main():
                       args=['-m', 'computer_mcp.launcher', 'stdio'],
                       env=env)
         print(json.dumps({'mcpServers': {'icon-control': client}}, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == 'setup':
+        if not args.client:
+            parser.error('setup requires --client (claude-desktop|claude-code|cursor|antigravity|codex)')
+        from computer_mcp import setup_clients
+        out = setup_clients.setup_client(
+            args.client,
+            backend=args.backend or 'auto',
+            policy_mode=args.policy,
+            dry_run=args.dry_run,
+            undo=args.undo,
+        )
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out.get('ok') else 1
+    if args.command == 'seat':
+        from computer_mcp.backends import seat_orchestrator
+        if args.seat_action == 'up':
+            out = seat_orchestrator.seat_up(driver=args.seat_driver, port=args.port if args.port != 8000 else None)
+        elif args.seat_action == 'down':
+            out = seat_orchestrator.seat_down()
+        elif args.seat_action == 'list':
+            out = {'ok': True, 'seats': seat_orchestrator.list_saved_seats()}
+        else:
+            out = {'ok': True, **seat_orchestrator.drivers_status()}
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out.get('ok') else 1
+    if args.command == 'dashboard':
+        import time as _time
+        import webbrowser
+        from computer_mcp import live_preview
+        started = live_preview.start()
+        print(json.dumps(started, ensure_ascii=False, indent=2), flush=True)
+        if not args.no_open and started.get('preview_url'):
+            try:
+                webbrowser.open(started['preview_url'])
+            except Exception:
+                pass
+        try:
+            while True:
+                _time.sleep(0.5)
+        except KeyboardInterrupt:
+            live_preview.stop()
         return 0
     if args.command=='init':print(json.dumps(initialize(args.bridge_port,args.register_ui)));return 0
     if args.command=='client-add':

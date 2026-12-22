@@ -1,3 +1,12 @@
+## v1.5.2 — 视觉定位大脑、现代 Web/办公穿透与零门槛控制中心
+
+- **离线 Set-of-Mark（SoM）与可插拔视觉定位大脑（`_patched/grounding.py`）**：`bg_look(mode="som")` 融合 UIA、WinRT OCR 与 OpenCV 边缘轮廓为离屏窗口打数字编号标签并缓存坐标；`bg_act` 新增 `mark_id` 与 `visual_query`，原生支持 OpenAI 兼容视觉定位端点（UI-TARS / Qwen-VL / Ollama / vLLM）及 Google Gemini `box_2d` 视觉定位。
+- **CDP v2 深度穿透与人机协作（`_patched/backends/cdp_backend.py`）**：`query`/`click`/`type`/`wait_for` 自动递归穿透开放 Shadow DOM 与同源 iframe（自动累加视口偏移）；新增 `action="snapshot"` 紧凑无障碍引用（`ref="e1"` 直接点击/输入）与 `action="handoff"` 登录/验证码人机交接。
+- **高频办公无焦点 COM 通道（`_patched/backends/app_channels.py`）**：`bg_act` 新增 `office_read` / `office_write`，支持 Excel 工作表/单元格区域与 Word 段落零焦点精准读写。
+- **Live Preview v3 全功能控制中心与一键客户端配置（`setup_clients.py` / `launcher.py`）**：新增 `icon-control dashboard`（急停恢复、一键后台浏览器、人机交接横幅、各客户端配置一键复制）与 `icon-control setup --client claude-desktop|claude-code|cursor|antigravity|codex`（同时支持 JSON 与 Codex TOML，带时间戳 `.bak` 备份与 `--undo` 回滚）。
+- **一键隔离舱编排（`seat_orchestrator.py`）**：新增命名席位配置库（`state/seats.json`）、UTF-16LE 精准 WSL2 探测、Docker 探测及 `icon-control seat` / `seat_call(action="auto_up"|"auto_down"|"save"|"list"|"drivers")`。
+- **保持 105 工具零膨胀**，AST 静态零焦点劫持门禁扩展覆盖全部新增后台模块。
+
 ## v1.5.1 — 无缝后台体验与实战穿透版
 
 - **既有老工具透明后台路由**：在本地模式下调用 `ui_click`、`ui_invoke`、`ui_set_text`、`type_verified`（带目标 `hwnd`）自动优先走 L1 无焦点后台引擎（UIA Pattern / RichEdit TOM / Win32 消息 + No-Raise）；`screenshot_window` 自动向旁观器推帧；保留 `ICON_CONTROL_TRANSPARENT_BG=0` 开关与旧回归零破坏。

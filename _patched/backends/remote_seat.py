@@ -60,16 +60,25 @@ class SeatManager:
 
     def connect(
         self,
-        url: str,
-        token: str,
+        url: str = "",
+        token: str = "",
         *,
         kind: str = "vm",
         label: str = "default",
         verify: bool = True,
+        save: bool = False,
         timeout: float = 5.0,
     ) -> dict[str, Any]:
         clean_url = str(url or "").strip().rstrip("/")
         clean_token = str(token or "").strip()
+        if (not clean_url or not clean_token) and label:
+            from computer_mcp.backends import seat_orchestrator
+
+            saved = seat_orchestrator.load_saved_seats().get(str(label).strip())
+            if saved:
+                clean_url = clean_url or str(saved.get("url") or "").strip().rstrip("/")
+                clean_token = clean_token or str(saved.get("token") or "").strip()
+                kind = str(saved.get("kind") or kind)
         if not clean_url.startswith(("http://", "https://")):
             return {"ok": False, "code": "invalid_argument", "error": "Seat URL must start with http:// or https://"}
         if not clean_token:
@@ -92,6 +101,10 @@ class SeatManager:
                 }
         self._seat = candidate
         self._last_error = None
+        if save and label:
+            from computer_mcp.backends import seat_orchestrator
+
+            seat_orchestrator.save_seat(label, url=clean_url, token=clean_token, kind=kind)
         return {"ok": True, "success": True, "seat": self.status()}
 
     def disconnect(self) -> dict[str, Any]:

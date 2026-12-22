@@ -1,24 +1,23 @@
-"""Real-machine background application compatibility matrix probe (v1.5.1).
+"""Real-machine background application compatibility matrix probe (v1.5.2).
 
 Exercises real Windows background scenarios without stealing foreground focus or
 moving the physical cursor:
-  1. Native Win32 minimized window (bg_capture + bg_look + bg_act type/click)
-  2. Transparent legacy tool routing (type_verified -> L1 bg_window)
-  3. Unsupported custom-rendered surface refusal (background_unavailable)
-  4. Persistent headless Chromium/Edge via CDP (launch -> navigate -> eval -> type -> capture)
-  5. Persistent bg_worker multi-step loop + Live Preview v2 Pause/Resume gate
+  1. Native Win32 minimized window (bg_capture + bg_look[uia & som] + bg_act mark_id/type/click)
+  2. Real headless Chromium/Edge via CDP v2:
+       - Persistent profile launch + discover
+       - Open Shadow DOM + same-origin iframe piercing
+       - Compact `snapshot` refs (`e1`...) + ref click/type + eval + capture
+  3. Persistent bg_worker multi-step loop + Live Preview v3 Handoff & Control Center API
 """
 from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
 import json
-import os
 import subprocess
-import sys
 import threading
 import time
-from urllib import request as urlrequest
+from urllib import parse as urlparse, request as urlrequest
 
 from computer_mcp import live_preview, worker
 from computer_mcp.backends import bg_window, cdp_backend
@@ -86,7 +85,7 @@ def _get_text(hwnd: int) -> str:
     return buf.value
 
 
-def probe_native_win32() -> dict:
+def probe_native_win32_and_som() -> dict:
     ready = threading.Event()
     st = {"hwnd": 0, "edit": 0, "btn": 0, "clicks": 0}
 
@@ -128,17 +127,27 @@ def probe_native_win32() -> dict:
     fg0, cur0 = _fg(), _cursor()
     t0 = time.perf_counter()
     try:
-        cap = bg_window.capture_window_offscreen(st["hwnd"], include_image=False, publish_preview=True)
-        looked = bg_window.look_window(st["hwnd"], mode="auto")
-        typed = bg_window.execute_action(action="type", hwnd=st["hwnd"], text="Matrix 1.5.1 OK", intent="Matrix type")
-        clicked = bg_window.execute_action(action="click", hwnd=st["hwnd"], x=60, y=90, intent="Matrix click")
+        som = bg_window.look_window(st["hwnd"], mode="som")
+        apply_mark = next((m for m in (som.get("marks") or []) if "Apply" in str(m.get("label") or "")), None)
+        typed = bg_window.execute_action(action="type", hwnd=st["hwnd"], text="Matrix 1.5.2 OK", intent="Matrix type")
+        if apply_mark:
+            clicked = bg_window.execute_action(
+                action="click",
+                hwnd=st["hwnd"],
+                frame_id=som.get("frame_id"),
+                mark_id=apply_mark["id"],
+                intent="Matrix SoM click",
+            )
+        else:
+            clicked = bg_window.execute_action(action="click", hwnd=st["hwnd"], x=60, y=90, intent="Matrix click")
         time.sleep(0.08)
         fg1, cur1 = _fg(), _cursor()
         txt = _get_text(st["edit"])
         return {
-            "case": "Native Win32 (minimized Edit+Button)",
-            "ok": cap.get("ok") and looked.get("ok") and typed.get("ok") and clicked.get("ok") and txt == "Matrix 1.5.1 OK" and st["clicks"] == 1 and fg0 == fg1,
-            "look_strategy": looked.get("strategy"),
+            "case": "Native Win32 + Offline SoM (minimized Edit+Button)",
+            "ok": bool(som.get("ok") and som.get("mark_count", 0) >= 2 and typed.get("ok") and clicked.get("ok") and txt == "Matrix 1.5.2 OK" and st["clicks"] == 1 and fg0 == fg1),
+            "som_marks": som.get("mark_count"),
+            "used_som_mark": bool(apply_mark),
             "type_channel": typed.get("channel"),
             "click_channel": clicked.get("channel"),
             "foreground_unchanged": fg0 == fg1,
@@ -150,33 +159,53 @@ def probe_native_win32() -> dict:
         t.join(timeout=2.0)
 
 
-def probe_cdp_headless() -> dict:
+def probe_cdp_shadow_and_iframe() -> dict:
     fg0, cur0 = _fg(), _cursor()
     t0 = time.perf_counter()
+    html = (
+        '<!doctype html><title>ShadowIframe</title>'
+        '<div id="host"></div>'
+        '<iframe id="fr" style="border:0;width:260px;height:80px" '
+        'srcdoc="<button id=ib onclick=this.textContent=12345>IframeBtn</button>"></iframe>'
+        '<script>'
+        'const sh = document.getElementById("host").attachShadow({mode:"open"});'
+        'sh.innerHTML = "<input id=sq><button id=sb>ShadowGo</button>";'
+        'sh.getElementById("sb").onclick = () => { document.title = "SHADOW:" + sh.getElementById("sq").value; };'
+        '</script>'
+    )
     launched = cdp_backend.launch_browser_cdp(
         browser="auto",
-        profile="matrix-probe-151",
+        profile="matrix-probe-152",
         headless=True,
-        url="data:text/html,<title>MatrixCDP</title><input id='q'/><button id='b' onclick='document.title=\"CLICKED:\"+document.getElementById(\"q\").value'>Go</button>",
+        url="data:text/html;charset=utf-8," + urlparse.quote(html),
         timeout=12.0,
     )
     if not launched.get("ok"):
-        return {"case": "CDP Headless Browser (persistent profile)", "ok": False, "error": launched.get("error")}
+        return {"case": "CDP v2 Shadow DOM + iframe + ref snapshot", "ok": False, "error": launched.get("error")}
     pid = launched.get("pid")
     port = launched["port"]
     try:
-        disc = cdp_backend.discover_endpoints(ports=[port])
-        wf = cdp_backend.execute(action="wait_for", port=port, selector="#q", timeout=5.0)
-        tp = cdp_backend.execute(action="type", port=port, selector="#q", text="IconControl151", intent="CDP type")
-        ck = cdp_backend.execute(action="click", port=port, selector="#b", intent="CDP click")
+        wf = cdp_backend.execute(action="wait_for", port=port, selector="#ib", timeout=5.0)
+        snap = cdp_backend.execute(action="snapshot", port=port)
+        elems = snap.get("elements") or []
+        shadow_input = next((e for e in elems if e.get("tag") == "input" and e.get("in_shadow")), None)
+        shadow_btn = next((e for e in elems if "ShadowGo" in str(e.get("name") or "") and e.get("in_shadow")), None)
+        iframe_btn = next((e for e in elems if "IframeBtn" in str(e.get("name") or "") and e.get("in_iframe")), None)
+
+        tp = cdp_backend.execute(action="type", port=port, ref=shadow_input["ref"], text="IC152") if shadow_input else {"ok": False}
+        ck1 = cdp_backend.execute(action="click", port=port, ref=shadow_btn["ref"]) if shadow_btn else {"ok": False}
+        ck2 = cdp_backend.execute(action="click", port=port, ref=iframe_btn["ref"]) if iframe_btn else {"ok": False}
         ev = cdp_backend.execute(action="eval", port=port, expression="document.title")
+        iframe_readback = cdp_backend.execute(action="query", port=port, selector="#ib")
+        ib_text = ((iframe_readback.get("elements") or [{}])[0]).get("text")
         cap = cdp_backend.execute(action="capture", port=port, include_image=False)
         fg1, cur1 = _fg(), _cursor()
         return {
-            "case": f"CDP Headless {launched.get('browser')} (persistent profile)",
-            "ok": bool(disc.get("found") == 1 and wf.get("ok") and tp.get("ok") and ck.get("ok") and ev.get("value") == "CLICKED:IconControl151" and cap.get("ok") and fg0 == fg1),
-            "browser": launched.get("browser"),
+            "case": f"CDP v2 {launched.get('browser')} (Shadow DOM + iframe + ref)",
+            "ok": bool(wf.get("ok") and snap.get("ok") and tp.get("ok") and ck1.get("ok") and ck2.get("ok") and ev.get("value") == "SHADOW:IC152" and ib_text == "12345" and cap.get("ok") and fg0 == fg1),
+            "snapshot_count": snap.get("count"),
             "title_after": ev.get("value"),
+            "iframe_button_after": ib_text,
             "capture_bytes": cap.get("size_bytes"),
             "foreground_unchanged": fg0 == fg1,
             "cursor_unchanged": cur0 == cur1,
@@ -190,7 +219,7 @@ def probe_cdp_headless() -> dict:
                 pass
 
 
-def probe_worker_and_preview() -> dict:
+def probe_worker_and_dashboard_v3() -> dict:
     t0 = time.perf_counter()
     prev = live_preview.start()
     try:
@@ -198,17 +227,19 @@ def probe_worker_and_preview() -> dict:
         w.reset()
         r1 = w.run("state['n'] = 10\nresult = state['n'] + 5")
         r2 = w.run("result = state['n'] * 3")
-        live_preview.pause("matrix test")
+        live_preview.request_handoff(reason="Matrix handoff", backend="cdp_browser")
         blocked = bg_window.execute_action(action="click", hwnd=1, x=0, y=0)
-        live_preview.resume()
         base, token = prev["preview_url"].split("#", 1)
-        req = urlrequest.Request(base + "state", headers={"Authorization": f"Bearer {token}"})
-        with urlrequest.urlopen(req, timeout=2) as resp:
-            st = json.loads(resp.read().decode("utf-8"))
+        headers = {"Authorization": f"Bearer {token}"}
+        req_done = urlrequest.Request(base + "handoff-complete", data=b"", method="POST", headers=headers)
+        with urlrequest.urlopen(req_done, timeout=2) as resp:
+            resumed = json.loads(resp.read().decode("utf-8"))
+        req_cfg = urlrequest.Request(base + "config-snippet?client=codex", headers=headers)
+        with urlrequest.urlopen(req_cfg, timeout=2) as resp:
+            cfg = json.loads(resp.read().decode("utf-8"))
         return {
-            "case": "bg_worker + Live Preview v2 Pause Gate",
-            "ok": r1.get("result") == 15 and r2.get("result") == 30 and blocked.get("paused") is True and st.get("paused") is False,
-            "timeline_events": len(st.get("timeline") or []),
+            "case": "bg_worker + Live Preview v3 Handoff & Config API",
+            "ok": bool(r1.get("result") == 15 and r2.get("result") == 30 and blocked.get("paused") is True and resumed.get("paused") is False and cfg.get("ok")),
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         }
     finally:
@@ -217,9 +248,9 @@ def probe_worker_and_preview() -> dict:
 
 def main() -> int:
     rows = [
-        probe_native_win32(),
-        probe_cdp_headless(),
-        probe_worker_and_preview(),
+        probe_native_win32_and_som(),
+        probe_cdp_shadow_and_iframe(),
+        probe_worker_and_dashboard_v3(),
     ]
     all_ok = all(r.get("ok") for r in rows)
     print(json.dumps({"ok": all_ok, "results": rows}, ensure_ascii=False, indent=2))

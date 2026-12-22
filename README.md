@@ -2,11 +2,19 @@
 
 Windows 桌面控制 MCP：支持**后台无焦点自主运行**与受约束前台桌面控制，让 AI 通过离屏截图、UI Automation、RichEdit TOM、CDP、持久化代码 Worker、隔离席位代理及 OCR/宏操作桌面与网页。
 
-**v1.5.1 Stable** · **105 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
+**v1.5.2 Stable** · **105 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
 
-> v1.5.1 起老工具（`ui_click` / `ui_invoke` / `ui_set_text` / `type_verified` / `screenshot_window`）在本地模式下自动透明接入 L1 无焦点后台引擎；CDP 支持一键后台持久浏览器启动与自动端口发现；实时旁观器升级为带一键暂停/恢复与动作时间线的后台控制台。详情见 [v1.5.1 发布说明](docs/v1.5/RELEASE-v1.5.1.md)。
+> v1.5.2 在保持 105 工具零膨胀的前提下，新增**离线 Set-of-Mark 数字标号 + 可插拔视觉定位大脑**、**CDP v2（Shadow DOM / iframe 穿透、紧凑 `ref` 快照、人机登录交接）**、**Excel/Word 无焦点 COM 通道**、**`icon-control dashboard` 本地控制中心 / `setup` 一键客户端配置**与**WSL2/Docker/命名 VM 一键隔离舱编排**。详情见 [v1.5.2 发布说明](docs/v1.5/RELEASE-v1.5.2.md)。
 
-[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.1 发布说明](docs/v1.5/RELEASE-v1.5.1.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.2 发布说明](docs/v1.5/RELEASE-v1.5.2.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+
+## v1.5.2 更新（视觉定位大脑、现代 Web/办公穿透与零门槛控制中心）
+
+- **离线 Set-of-Mark（SoM）+ 可插拔视觉定位大脑**：`bg_look(mode="som")` 自动融合 UIA + OCR + OpenCV 轮廓为后台窗口打数字标号，`bg_act` 新增 `mark_id` 与 `visual_query`（支持 OpenAI 兼容端点如 UI-TARS/Qwen-VL/Ollama 及 Google Gemini 原生视觉定位）。
+- **CDP v2 深度穿透与人机协作交接**：`cdp_act` 支持递归穿透开放 **Shadow DOM 与同源 iframe**、新增紧凑无障碍引用快照 `action="snapshot"`（`ref="e1"` 直接点击/输入）及人工登录/验证码交接 `action="handoff"`。
+- **Office 无焦点 COM 直达通道**：`bg_act(action="office_read"|"office_write")` 支持 Excel 工作表/单元格区域与 Word 文档段落零焦点、零鼠标读写。
+- **一键控制中心 & 客户端自动配置**：新增 `icon-control dashboard`（Live Preview v3：含急停/暂停、人工交接确认、一键后台浏览器、全客户端配置复制）与 `icon-control setup --client claude-desktop|claude-code|cursor|antigravity|codex`（自动备份、幂等写入、`--undo` 回滚）。
+- **一键隔离舱编排**：新增 `icon-control seat --seat-action up|down|status|list` 与 `seat_call(action="save"|"list"|"auto_up"|"auto_down"|"drivers")`，支持命名 VM 配置库（`seats.json`）、Docker 与 WSL2 自动探测编排。
 
 ## v1.5.1 更新（无缝体验与实战穿透版）
 
