@@ -1,4 +1,4 @@
-/* Optional native thread-specific WH_CBT focus veto guard for Icon Control v1.50.
+/* Optional native thread-specific WH_CBT focus veto guard for Icon Control v1.5.0.
  *
  * Design reference: PC-Control (MIT). Installs ONLY on a single target GUI thread
  * (no global hook, no keyboard/mouse injection, no elevation). Vetoes HCBT_ACTIVATE

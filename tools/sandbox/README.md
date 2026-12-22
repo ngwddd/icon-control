@@ -40,11 +40,11 @@ Then forward any of the 102 MCP tools via `seat_call(action="call", tool="...", 
 ## 2. Docker / WSL2 Sandbox (Linux GUI / Headless Browser)
 
 ```powershell
-docker build -f tools/sandbox/Dockerfile.seat -t icon-control-seat:1.50 .
-docker run --rm -p 127.0.0.1:8765:8765 icon-control-seat:1.50
+docker build -f tools/sandbox/Dockerfile.seat -t icon-control-seat:1.5.0 .
+docker run --rm -p 127.0.0.1:8765:8765 icon-control-seat:1.5.0
 ```
 
-## 3. Windows Pro / Enterprise / Education Child Session (Reserved for v1.50 Round 2)
+## 3. Windows Pro / Enterprise / Education Child Session (Reserved for v1.5.0 Round 2)
 
 Run `python doctor.py` to check whether your Windows edition supports RDP Child Sessions.
 Windows Home editions do not support Child Sessions natively; use `bg_window` (L1) + `cdp_browser` (L2)

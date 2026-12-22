@@ -1,4 +1,4 @@
-"""v1.50 Round-1 tests: background-first engine, static focus-safety gate,
+"""v1.5.0 Round-1 tests: background-first engine, static focus-safety gate,
 window locks, No-Raise guard, live preview, and remote seat proxy."""
 from __future__ import annotations
 

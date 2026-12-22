@@ -1,7 +1,7 @@
-# Icon Control v1.50.0rc1 — 后台自主运行架构（第一轮）
+# Icon Control v1.5.0rc1 — 后台自主运行架构（第一轮）
 
-> 分支：`feat/v1.50-background-r1`  
-> 版本：`1.50.0rc1`（第二轮正式版为 `1.50.0`，将合并至 `main` 并发布 Release）
+> 分支：`feat/v1.5.0-background-r1`  
+> 版本：`1.5.0rc1`（第二轮正式版为 `1.5.0`，将合并至 `main` 并发布 Release）
 
 ## 一、本轮交付核心能力
 
@@ -28,8 +28,8 @@
    - `doctor.py` 新增第 7 项：自动识别 Windows 家庭版/专业版，输出 L1–L4 后台能力矩阵；
    - `tests/test_v150_background.py` 内置 AST 静态门禁，强断言 `bg_window.py` 与 `focus_guard.py` 严禁引用 `SetCursorPos`/`SendInput`/`keybd_event`/`mouse_event`/`SetForegroundWindow`。
 
-## 二、第二轮（1.50.0 正式版）待补齐项
+## 二、第二轮（1.5.0 正式版）待补齐项
 
 1. **L2 强化**：CDP 直连外部 Chrome / Edge / Electron（VS Code、飞书等）+ OpenAI CUA 风格持久化 `worker_exec`（单轮多步闭环提速）。
 2. **L1 强化**：可选原生线程级 `WH_CBT` 焦点卫士（`native/focus_guard.c`）与 Windows Graphics Capture (WGC) 硬件加速离屏抓图通道。
-3. **真机应用验收矩阵与正式发版**：跑完多应用矩阵实测 + `release_gate.py` 全量门禁，版本号升至 `1.50.0`，合并 `main` 并发布 `v1.50.0` Release。
+3. **真机应用验收矩阵与正式发版**：跑完多应用矩阵实测 + `release_gate.py` 全量门禁，版本号升至 `1.5.0`，合并 `main` 并发布 `v1.5.0` Release。

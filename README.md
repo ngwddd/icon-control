@@ -2,13 +2,13 @@
 
 Windows 桌面控制 MCP：支持**后台无焦点自主运行**与受约束前台桌面控制，让 AI 通过离屏截图、UI Automation、RichEdit TOM、CDP、持久化代码 Worker、隔离席位代理及 OCR/宏操作桌面与网页。
 
-**v1.50.0 Stable** · **104 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
+**v1.5.0 Stable** · **104 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
 
-> v1.50.0 起新增四级后台优先执行架构（L1 无焦点窗口路由 / L2 隔离浏览器与 CDP + 持久化 Worker / L3 容器、VM 与 Pro 子会话代理 / L4 兼容前台模式），默认绝不静默抢占前台鼠标与焦点。详情见 [v1.50.0 发布说明](docs/v1.50/RELEASE-v1.50.0.md)。
+> v1.5.0 起新增四级后台优先执行架构（L1 无焦点窗口路由 / L2 隔离浏览器与 CDP + 持久化 Worker / L3 容器、VM 与 Pro 子会话代理 / L4 兼容前台模式），默认绝不静默抢占前台鼠标与焦点。详情见 [v1.5.0 发布说明](docs/v1.5/RELEASE-v1.5.0.md)。
 
-[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.50.0 发布说明](docs/v1.50/RELEASE-v1.50.0.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.0 发布说明](docs/v1.5/RELEASE-v1.5.0.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
 
-## v1.50.0 更新（后台自主运行正式版）
+## v1.5.0 更新（后台自主运行正式版）
 
 - **L1 无焦点窗口引擎（`bg_capture` / `bg_act`）**：基于 `PrintWindow(PW_RENDERFULLCONTENT)` 离屏抓图 + **UIA Pattern → RichEdit TOM → Win32 客户区消息** 分级直达 + No-Raise 焦点复原 + 跨进程窗口锁，Windows 家庭版/专业版均开箱即用，不支持的表面诚实返回 `background_unavailable`。
 - **L2 零依赖 CDP 后台直连（`cdp_act`）+ 持久化执行 Worker（`bg_worker`）**：后台静默接管 Chrome/Edge/Electron 页面；支持 AST 安全沙箱内的单轮多步闭环执行，大幅减少模型往返。

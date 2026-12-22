@@ -19,7 +19,7 @@ from typing import Any
 
 _HTML = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Icon Control v1.50 · Background Live Preview</title>
+<title>Icon Control v1.5.0 · Background Live Preview</title>
 <style>
   html { color-scheme: dark; background: #0f172a; color: #f1f5f9; font-family: system-ui, sans-serif; }
   body { margin: 0; }

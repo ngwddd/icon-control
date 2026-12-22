@@ -1,4 +1,4 @@
-# Icon Control v1.50 · Isolated Seat Sandbox (Plan B / L3 Template)
+# Icon Control v1.5.0 · Isolated Seat Sandbox (Plan B / L3 Template)
 # Provides an isolated Linux GUI + Playwright seat container for cross-platform
 # web/script automation without touching the host desktop.
 FROM python:3.12-slim

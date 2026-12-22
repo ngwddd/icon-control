@@ -1,4 +1,4 @@
-"""Unified execution backend router for Icon Control v1.50+.
+"""Unified execution backend router for Icon Control v1.5.0+.
 
 Four-tier background-first execution architecture:
   L1: bg_window   - Focus-safe window routing (PrintWindow + UIA/TOM/Win32 + No-Raise)

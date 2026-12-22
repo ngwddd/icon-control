@@ -1297,7 +1297,7 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
         result = _dt.run(arguments.get("days", 1), arguments.get("min_count", 3),
                          bool(arguments.get("dry_run", False)))
 
-    # ---- v1.50: background-first execution & isolated seat proxy ----
+    # ---- v1.5.0: background-first execution & isolated seat proxy ----
     if name == "bg_status":
         from computer_mcp import backends as _backends
         result = {"ok": True, "success": True, **_backends.capabilities_matrix()}

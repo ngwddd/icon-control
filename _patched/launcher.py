@@ -96,7 +96,7 @@ def main():
     parser.add_argument('--browser-preview', action='store_true',
                         help='Serve a read-only local live preview for this web session')
     parser.add_argument('--backend', choices=['auto', 'bg_window', 'cdp_browser', 'remote_seat', 'bg_desktop', 'foreground'],
-                        help='Default execution backend for config generation (v1.50+)')
+                        help='Default execution backend for config generation (v1.5.0+)')
     args=parser.parse_args()
     if args.browser_allow_origin and (args.command != 'browser-stdio' or args.browser_web is None):
         parser.error('--browser-allow-origin requires browser-stdio --browser-web')

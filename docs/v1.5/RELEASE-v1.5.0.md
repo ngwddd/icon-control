@@ -1,6 +1,6 @@
-# Icon Control v1.50.0 — 后台自主运行正式版
+# Icon Control v1.5.0 — 后台自主运行正式版
 
-Icon Control `v1.50.0` 将 Windows 桌面控制 MCP 升级为**后台优先（Background-First）四级执行架构**，让 AI 在后台静默操控桌面应用、浏览器/Electron 与隔离沙箱，**绝不抢占前台用户的鼠标指针与窗口焦点**，同时 100% 兼容原有 97 个桌面工具与独立浏览器模式。
+Icon Control `v1.5.0` 将 Windows 桌面控制 MCP 升级为**后台优先（Background-First）四级执行架构**，让 AI 在后台静默操控桌面应用、浏览器/Electron 与隔离沙箱，**绝不抢占前台用户的鼠标指针与窗口焦点**，同时 100% 兼容原有 97 个桌面工具与独立浏览器模式。
 
 ## 核心更新
 
@@ -25,7 +25,7 @@ Icon Control `v1.50.0` 将 Windows 桌面控制 MCP 升级为**后台优先（Ba
 ## 安装与验证
 
 ```powershell
-python -m pip install icon_control-1.50.0-py3-none-any.whl
+python -m pip install icon_control-1.5.0-py3-none-any.whl
 icon-control config --backend auto
 python doctor.py
 ```

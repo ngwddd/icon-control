@@ -8,9 +8,9 @@ The Icon Control patch layer and execution guards are maintained in this reposit
 Retained upstream module docstrings and the repository MIT license apply.
 Runtime dependencies retain their own licenses and are declared in pyproject.toml.
 
-## v1.50 Background Execution Design References (MIT)
+## v1.5.0 Background Execution Design References (MIT)
 
-The v1.50 background-first architecture draws design inspiration from the following
+The v1.5.0 background-first architecture draws design inspiration from the following
 MIT-licensed open-source projects (clean-room adapted for Icon Control):
 
 - `VortexJer/PC-Control` (MIT) — focus-safe UIA/Win32 routing, RichEdit TOM range writes, and static zero-focus-hijack gates.
