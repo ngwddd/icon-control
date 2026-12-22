@@ -1250,6 +1250,8 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
         # caller no longer has to interpret "granted / lease / scope".
         from computer_mcp import policy as _policy
         result['policy'] = dict(mode=_policy.mode(), runtime=_policy.runtime_state())
+        from computer_mcp import backends as _backends
+        result['backend'] = dict(configured=_backends.configured_backend())
         if _policy.is_local():
             # Headless has no consent service; querying it only produces a
             # misleading "caller_granted: false" next to an executable tool.
@@ -1294,6 +1296,153 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
         from computer_mcp.dataset import triage as _dt
         result = _dt.run(arguments.get("days", 1), arguments.get("min_count", 3),
                          bool(arguments.get("dry_run", False)))
+
+    # ---- v1.50: background-first execution & isolated seat proxy ----
+    if name == "bg_status":
+        from computer_mcp import backends as _backends
+        result = {"ok": True, "success": True, **_backends.capabilities_matrix()}
+        screenshot_data = {"error": "intentionally skipped"}
+
+    elif name == "bg_preview":
+        from computer_mcp import live_preview as _lp
+        act = str(arguments.get("action", "status")).strip().lower()
+        if act == "start":
+            result = _lp.start()
+        elif act == "stop":
+            result = _lp.stop()
+        else:
+            result = _lp.status()
+        screenshot_data = {"error": "intentionally skipped"}
+
+    elif name == "bg_capture":
+        from computer_mcp.backends import bg_window as _bgw
+        include_img = bool(arguments.get("include_image", True))
+        shot = _bgw.capture_window_offscreen(
+            hwnd=int(arguments["hwnd"]),
+            scale=float(arguments.get("scale", 0.75)),
+            fmt=str(arguments.get("format", "jpeg")),
+            quality=int(arguments.get("quality", 80)),
+            include_image=include_img,
+            publish_preview=True,
+        )
+        if shot.get("ok") and include_img and shot.get("image_base64"):
+            b64 = shot.pop("image_base64")
+            mime = shot.pop("mime_type", "image/jpeg")
+            screenshot_data = {
+                "data": b64,
+                "mime_type": mime,
+                "format": shot.get("format", "jpeg"),
+                "width": (shot.get("image_size") or {}).get("w"),
+                "height": (shot.get("image_size") or {}).get("h"),
+            }
+        else:
+            screenshot_data = {"error": "intentionally skipped"}
+        result = shot
+
+    elif name == "bg_act":
+        from computer_mcp.backends import bg_window as _bgw
+        result = _bgw.execute_action(
+            action=str(arguments["action"]),
+            hwnd=arguments.get("hwnd"),
+            x=arguments.get("x"),
+            y=arguments.get("y"),
+            frame_id=arguments.get("frame_id"),
+            name=arguments.get("name"),
+            text=arguments.get("text"),
+            key=arguments.get("key"),
+            dy=int(arguments.get("dy", 0)),
+            dx=int(arguments.get("dx", 0)),
+            replace=bool(arguments.get("replace", False)),
+            exact=bool(arguments.get("exact", False)),
+            index=int(arguments.get("index", 0)),
+            command=arguments.get("command"),
+            cwd=arguments.get("cwd"),
+            minimized=bool(arguments.get("minimized", True)),
+            intent=str(arguments.get("intent", "")),
+            capture_after=bool(arguments.get("capture_after", False)),
+        )
+        screenshot_data = {"error": "intentionally skipped"}
+
+    elif name == "seat_call":
+        from computer_mcp.backends import remote_seat as _rs
+        act = str(arguments.get("action", "status")).strip().lower()
+        mgr = _rs.manager()
+        if act == "connect":
+            result = mgr.connect(
+                url=str(arguments.get("url", "")),
+                token=str(arguments.get("token", "")),
+                kind=str(arguments.get("kind", "vm")),
+                label=str(arguments.get("label", "default")),
+                verify=bool(arguments.get("verify", True)),
+                timeout=float(arguments.get("timeout", 5.0)),
+            )
+        elif act == "disconnect":
+            result = mgr.disconnect()
+        elif act == "call":
+            tool_name = str(arguments.get("tool", "")).strip()
+            if not tool_name:
+                result = {"ok": False, "code": "invalid_argument", "error": "seat_call(action='call') requires tool"}
+            else:
+                result = mgr.call_tool(
+                    tool=tool_name,
+                    arguments=arguments.get("arguments") or {},
+                    timeout=float(arguments.get("timeout", 30.0)),
+                )
+        else:
+            result = {"ok": True, "success": True, "seat": mgr.status()}
+        screenshot_data = {"error": "intentionally skipped"}
+
+    elif name == "cdp_act":
+        from computer_mcp.backends import cdp_backend as _cdp
+        include_img = bool(arguments.get("include_image", True))
+        res = _cdp.execute(
+            action=str(arguments.get("action", "targets")),
+            host=str(arguments.get("host", "127.0.0.1")),
+            port=int(arguments.get("port", 9222)),
+            ws_url=arguments.get("ws_url"),
+            target_id=arguments.get("target_id"),
+            url_contains=arguments.get("url_contains"),
+            title_contains=arguments.get("title_contains"),
+            url=arguments.get("url"),
+            selector=arguments.get("selector"),
+            expression=arguments.get("expression"),
+            x=arguments.get("x"),
+            y=arguments.get("y"),
+            text=arguments.get("text"),
+            key=arguments.get("key"),
+            fmt=str(arguments.get("format", "jpeg")),
+            quality=int(arguments.get("quality", 80)),
+            include_image=include_img,
+            intent=str(arguments.get("intent", "")),
+            timeout=float(arguments.get("timeout", 10.0)),
+        )
+        if res.get("ok") and include_img and res.get("image_base64"):
+            b64 = res.pop("image_base64")
+            mime = res.pop("mime_type", "image/jpeg")
+            screenshot_data = {
+                "data": b64,
+                "mime_type": mime,
+                "format": res.get("format", "jpeg"),
+            }
+        else:
+            screenshot_data = {"error": "intentionally skipped"}
+        result = res
+
+    elif name == "bg_worker":
+        from computer_mcp import worker as _worker
+        act = str(arguments.get("action", "run")).strip().lower()
+        w = _worker.worker()
+        if act == "status":
+            result = w.status()
+        elif act == "reset":
+            result = w.reset()
+        else:
+            result = w.run(
+                code=str(arguments.get("code", "")),
+                timeout_s=float(arguments.get("timeout_s", 15.0)),
+                intent=str(arguments.get("intent", "")),
+            )
+        screenshot_data = {"error": "intentionally skipped"}
 
 
     if _is_input:

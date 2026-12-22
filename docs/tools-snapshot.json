@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-11-16T19:13:40Z",
+ "generated_at": "2026-12-22T14:22:16Z",
  "source": "tools/snapshot_tools.py (registry -> docs/tools-snapshot.json)",
  "mcp_py_lines": 0,
- "tool_count": 97,
- "dispatch_count": 97,
+ "tool_count": 104,
+ "dispatch_count": 104,
  "tools": [
   {
    "name": "act_until",
@@ -93,6 +93,210 @@
     "required": [
      "steps"
     ]
+   }
+  },
+  {
+   "name": "bg_act",
+   "description": "Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch) without moving the physical cursor or stealing foreground focus. Refuses unsupported surfaces with background_unavailable.",
+   "block_sha1": "a6946ca0c5b7b9bfcefe8a2a0790bf78a152b18f",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "click",
+       "double_click",
+       "right_click",
+       "type",
+       "key_press",
+       "scroll",
+       "invoke",
+       "set_value",
+       "toggle",
+       "select",
+       "launch"
+      ]
+     },
+     "hwnd": {
+      "type": "integer",
+      "description": "Target window handle (required except for launch)"
+     },
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "frame_id": {
+      "type": "string",
+      "description": "Frame id from bg_capture for image-coordinate mapping"
+     },
+     "name": {
+      "type": "string",
+      "description": "UIA control name for semantic patterns"
+     },
+     "text": {
+      "type": "string",
+      "description": "Text for type or set_value"
+     },
+     "key": {
+      "type": "string",
+      "description": "Key name for key_press"
+     },
+     "dy": {
+      "type": "integer",
+      "default": 0
+     },
+     "dx": {
+      "type": "integer",
+      "default": 0
+     },
+     "replace": {
+      "type": "boolean",
+      "default": false
+     },
+     "exact": {
+      "type": "boolean",
+      "default": false
+     },
+     "index": {
+      "type": "integer",
+      "default": 0
+     },
+     "command": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "cwd": {
+      "type": "string"
+     },
+     "minimized": {
+      "type": "boolean",
+      "default": true
+     },
+     "intent": {
+      "type": "string",
+      "default": ""
+     },
+     "capture_after": {
+      "type": "boolean",
+      "default": false
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "bg_capture",
+   "description": "Capture a window offscreen via PrintWindow(PW_RENDERFULLCONTENT) without stealing focus or moving the mouse. Works while occluded or minimized and feeds the live preview.",
+   "block_sha1": "5c8b53dcfbb9659dff853910b5cdb2ae2b4a7fbc",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "hwnd": {
+      "type": "integer",
+      "description": "Target window handle"
+     },
+     "scale": {
+      "type": "number",
+      "default": 0.75
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "jpeg",
+       "png"
+      ],
+      "default": "jpeg"
+     },
+     "quality": {
+      "type": "integer",
+      "default": 80
+     },
+     "include_image": {
+      "type": "boolean",
+      "default": true
+     }
+    },
+    "required": [
+     "hwnd"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "bg_preview",
+   "description": "Start, inspect, or stop the read-only local live preview server showing background frames, virtual AI cursor, and current intent.",
+   "block_sha1": "87dd37427dc1cf4af6a3fee4a30ba24611f98dd2",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "status",
+       "start",
+       "stop"
+      ],
+      "default": "status"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "bg_status",
+   "description": "Inspect background execution backends (bg_window, cdp_browser, remote_seat, bg_desktop, child_session), Windows edition capabilities, live preview state, and active window locks.",
+   "block_sha1": "78b2ba7fba4139b67b8c7c94d26c9c18372653bb",
+   "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "bg_worker",
+   "description": "Run a bounded, AST-guarded Python snippet in a persistent background worker with `state`, `bg`, `cdp`, `seat`, `sleep`, and `wait_until` helpers to collapse multi-step background loops into one call.",
+   "block_sha1": "e4e904f20055f38e8846e460a5897277933b2de8",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "run",
+       "status",
+       "reset"
+      ],
+      "default": "run"
+     },
+     "code": {
+      "type": "string",
+      "description": "Python snippet executed when action=run; assign output to `result`"
+     },
+     "timeout_s": {
+      "type": "number",
+      "default": 15.0
+     },
+     "intent": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "additionalProperties": false
    }
   },
   {
@@ -238,6 +442,97 @@
      "w",
      "h"
     ]
+   }
+  },
+  {
+   "name": "cdp_act",
+   "description": "Control local Chrome, Edge, or Electron windows completely in the background over loopback CDP (targets, version, navigate, query, eval, click, type, key_press, capture) without activating windows or moving the mouse.",
+   "block_sha1": "d1bcd0d8164fafff03d0ed33fb98e0a571a2b0d0",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "targets",
+       "version",
+       "navigate",
+       "query",
+       "eval",
+       "click",
+       "type",
+       "key_press",
+       "capture"
+      ],
+      "default": "targets"
+     },
+     "host": {
+      "type": "string",
+      "default": "127.0.0.1"
+     },
+     "port": {
+      "type": "integer",
+      "default": 9222
+     },
+     "ws_url": {
+      "type": "string"
+     },
+     "target_id": {
+      "type": "string"
+     },
+     "url_contains": {
+      "type": "string"
+     },
+     "title_contains": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "selector": {
+      "type": "string"
+     },
+     "expression": {
+      "type": "string"
+     },
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "text": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "jpeg",
+       "png"
+      ],
+      "default": "jpeg"
+     },
+     "quality": {
+      "type": "integer",
+      "default": 80
+     },
+     "include_image": {
+      "type": "boolean",
+      "default": true
+     },
+     "intent": {
+      "type": "string",
+      "default": ""
+     },
+     "timeout": {
+      "type": "number",
+      "default": 10.0
+     }
+    },
+    "additionalProperties": false
    }
   },
   {
@@ -1940,6 +2235,66 @@
    }
   },
   {
+   "name": "seat_call",
+   "description": "Manage or forward MCP tool calls to an isolated seat-agent (Docker/WSL2 container, headless Windows VM, or Pro Child Session) without touching the host desktop.",
+   "block_sha1": "9d2f63a79605939fcb79782f95d46fbd94b83260",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "status",
+       "connect",
+       "disconnect",
+       "call"
+      ],
+      "default": "status"
+     },
+     "url": {
+      "type": "string",
+      "description": "Seat agent base URL (e.g. http://127.0.0.1:8765)"
+     },
+     "token": {
+      "type": "string",
+      "description": "Bearer token for the seat agent"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "docker",
+       "wsl2",
+       "vm",
+       "child_session",
+       "remote"
+      ],
+      "default": "vm"
+     },
+     "label": {
+      "type": "string",
+      "default": "default"
+     },
+     "verify": {
+      "type": "boolean",
+      "default": true
+     },
+     "tool": {
+      "type": "string",
+      "description": "Remote MCP tool name to invoke when action=call"
+     },
+     "arguments": {
+      "type": "object",
+      "description": "Arguments forwarded to the remote tool"
+     },
+     "timeout": {
+      "type": "number",
+      "default": 30.0
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "sense",
    "description": "Return what changed since a frame index plus requested primitives (prompt/bar/openness/color/digits). Reads the daemon buffer; typically under 10 ms and transfers no image.",
    "block_sha1": "bf23f285f67e949799771f0684dbfd06fd5a0463",
@@ -2859,11 +3214,17 @@
   "act_until",
   "anchor_mem",
   "batch",
+  "bg_act",
+  "bg_capture",
+  "bg_preview",
+  "bg_status",
+  "bg_worker",
   "button_down",
   "button_up",
   "capture_config",
   "capture_daemon",
   "capture_template",
+  "cdp_act",
   "click",
   "click_template",
   "click_text",
@@ -2923,6 +3284,7 @@
   "screenshot_window",
   "scroll",
   "scroll_into_view",
+  "seat_call",
   "sense",
   "servo",
   "set_baseline",

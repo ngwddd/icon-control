@@ -50,4 +50,26 @@ SPECS: list[ToolSpec] = [
             },
         },
     ),
+    ToolSpec(
+        name='bg_status',
+        effects=('observe',),
+        zone='Z0',
+        description='Inspect background execution backends (bg_window, cdp_browser, remote_seat, bg_desktop, child_session), Windows edition capabilities, live preview state, and active window locks.',
+        read_only=True,
+        schema={'type': 'object', 'properties': {}, 'additionalProperties': False},
+    ),
+    ToolSpec(
+        name='bg_preview',
+        effects=('observe',),
+        zone='Z0',
+        description='Start, inspect, or stop the read-only local live preview server showing background frames, virtual AI cursor, and current intent.',
+        read_only=True,
+        schema={
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['status', 'start', 'stop'], 'default': 'status'},
+            },
+            'additionalProperties': False,
+        },
+    ),
 ]

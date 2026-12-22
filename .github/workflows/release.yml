@@ -116,8 +116,12 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:RELEASE_TAG
-          $notes = "docs/v1.4/RELEASE-$tag.md"
-          if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { throw 'Version-specific release notes missing' }
+          $mm = if ($tag -match '^(v\d+\.\d+)\.') { $Matches[1] } else { 'v1.4' }
+          $notes = "docs/$mm/RELEASE-$tag.md"
+          if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) {
+            $notes = "docs/v1.4/RELEASE-$tag.md"
+          }
+          if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { throw "Version-specific release notes missing ($notes)" }
           $existing = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:GITHUB_SHA"
