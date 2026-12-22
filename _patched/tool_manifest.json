@@ -6,6 +6,7 @@
   "batch",
   "bg_act",
   "bg_capture",
+  "bg_look",
   "bg_preview",
   "bg_status",
   "bg_worker",

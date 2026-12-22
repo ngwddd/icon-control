@@ -290,19 +290,14 @@ def check_patch() -> list[dict]:
                       "跑 _patched\\reapply.py 重新打补丁"))
 
     try:
-        import computer_mcp
-        mcp_src = open(os.path.join(os.path.dirname(computer_mcp.__file__), "mcp.py"),
-                       encoding="utf-8").read()
-        added = ["screen_state", "wait_for_change", "capture_config", "batch", "ui_tree",
-                 "ui_find", "ui_click", "ui_invoke", "ui_set_text", "macro_list",
-                 "macro_save", "macro_run", "ocr_read", "find_text", "click_text",
-                 "anchor_mem"]
-        missing = [n for n in added if f'"{n}"' not in mcp_src and f"'{n}'" not in mcp_src]
-        out.append(_r("工具注册", "ok" if not missing else "fatal",
-                      f"16 个新增 MCP 工具全部注册" if not missing else f"缺 {len(missing)}: " + ", ".join(missing),
-                      "" if not missing else "跑 _patched\\reapply.py 重新打补丁"))
+        from computer_mcp import tool_manifest, tool_registry
+        registered = set(tool_manifest.validate_registry())
+        total = len(tool_registry.all_tools())
+        out.append(_r("工具注册", "ok",
+                      f"{total} 个 MCP 工具已注册且与 tool_manifest 一致（共 {len(registered)} 项）"))
     except Exception as exc:  # noqa: BLE001
-        out.append(_r("工具注册", "unknown", f"{exc}"))
+        out.append(_r("工具注册", "fatal", f"校验失败: {exc}",
+                      "检查 _patched\\tool_manifest.json 与 zones/*/tools.py 是否一致"))
 
     # _patched 与安装副本是否一致
     try:

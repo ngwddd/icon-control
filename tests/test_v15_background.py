@@ -30,9 +30,9 @@ FORBIDDEN_FOREGROUND_APIS = frozenset({
 })
 
 
-def _run(name: str, **arguments):
+def _run(_tool: str, **arguments):
     return dispatch(
-        name,
+        _tool,
         arguments,
         computer_state=ComputerState(),
         mouse_controller=MouseController(),
@@ -63,9 +63,9 @@ class StaticFocusSafetyGateTests(unittest.TestCase):
 class ManifestAndContractTests(unittest.TestCase):
     def test_v150_tools_are_registered_and_match_manifest(self):
         self.assertEqual(set(tool_manifest.validate_registry()), set(tool_registry.TOOLS))
-        for name in ("bg_status", "bg_preview", "bg_capture", "bg_act", "seat_call", "cdp_act", "bg_worker"):
+        for name in ("bg_status", "bg_preview", "bg_capture", "bg_look", "bg_act", "seat_call", "cdp_act", "bg_worker"):
             self.assertIsNotNone(tool_registry.get(name), f"Missing tool: {name}")
-        self.assertEqual(len(tool_registry.all_tools()), 104)
+        self.assertEqual(len(tool_registry.all_tools()), 105)
 
     def test_new_refusal_codes_normalize_to_refused(self):
         for code in ("background_unavailable", "focus_guard_refused", "seat_unavailable", "window_locked"):
@@ -440,6 +440,101 @@ class PersistentWorkerTests(AuthorityCase, unittest.TestCase):
         res = _run("bg_worker", action="run", code="sleep(5)", timeout_s=0.5)["result"]
         self.assertFalse(res["ok"])
         self.assertEqual(res["code"], "timeout")
+
+
+class V151PolishTests(AuthorityCase, unittest.TestCase):
+    fixture_authorized = True
+
+    def tearDown(self):
+        live_preview.stop()
+        super().tearDown()
+
+    def test_live_preview_v2_pause_gate_and_timeline(self):
+        started = live_preview.start()
+        base, token = started["preview_url"].split("#", 1)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Pause via HTTP POST /pause
+        req_pause = urlrequest.Request(base + "pause", data=b"", method="POST", headers=headers)
+        with urlrequest.urlopen(req_pause, timeout=2) as resp:
+            self.assertTrue(json.loads(resp.read().decode("utf-8"))["paused"])
+
+        blocked_bg = bg_window.execute_action(action="click", hwnd=1234, x=1, y=1)
+        self.assertFalse(blocked_bg["ok"])
+        self.assertTrue(blocked_bg["paused"])
+        self.assertEqual(blocked_bg["code"], "execution_cancelled")
+
+        blocked_cdp = cdp_backend.execute(action="click", port=9222, x=1, y=1)
+        self.assertFalse(blocked_cdp["ok"])
+        self.assertTrue(blocked_cdp["paused"])
+
+        # Resume via HTTP POST /resume
+        req_resume = urlrequest.Request(base + "resume", data=b"", method="POST", headers=headers)
+        with urlrequest.urlopen(req_resume, timeout=2) as resp:
+            self.assertFalse(json.loads(resp.read().decode("utf-8"))["paused"])
+
+        live_preview.record_event(backend="bg_window", action="click", hwnd=12, title="Demo", intent="hi", outcome="ok", elapsed_ms=3.5)
+        req_state = urlrequest.Request(base + "state", headers=headers)
+        with urlrequest.urlopen(req_state, timeout=2) as resp:
+            st = json.loads(resp.read().decode("utf-8"))
+        self.assertFalse(st["paused"])
+        self.assertGreaterEqual(len(st["timeline"]), 1)
+        self.assertEqual(st["timeline"][-1]["elapsed_ms"], 3.5)
+
+    def test_native_cbt_guard_falls_back_gracefully_without_dll(self):
+        with patch.object(focus_guard, "_find_native_guard_dll", return_value=None):
+            with focus_guard.NativeCbtGuard(12345) as guard:
+                self.assertFalse(guard.installed)
+            self.assertEqual(guard.to_dict()["reason"], "dll_not_built_using_no_raise")
+
+    def test_transparent_background_routing_for_legacy_tools(self):
+        with patch.dict(os.environ, {"ICON_CONTROL_TRANSPARENT_BG": "1"}), \
+                patch.object(bg_window, "execute_action", return_value={"ok": True, "success": True, "channel": "uia_invoke"}) as mock_bg:
+            res = _run("ui_click", name="Save", hwnd=4242)["result"]
+        mock_bg.assert_called_once()
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["transparent_background"])
+
+        with patch.dict(os.environ, {"ICON_CONTROL_TRANSPARENT_BG": "1"}), \
+                patch.object(bg_window, "execute_action", return_value={"ok": True, "success": True, "verified": True, "channel": "richedit_tom"}) as mock_type:
+            res2 = _run("type_verified", text="hello", hwnd=4242)["result"]
+        mock_type.assert_called_once()
+        self.assertTrue(res2["transparent_background"])
+        self.assertEqual(res2["verification"], "verified_success")
+
+    def test_cdp_discover_and_scroll_wait_for(self):
+        # Reuse CdpBackendTests loopback server style via mock _http_json & CDPClient
+        with patch.object(cdp_backend, "_http_json", side_effect=[
+            {"Browser": "Edge/132"},
+            [{"id": "t1", "type": "page", "title": "Home", "url": "https://example.local"}],
+        ]):
+            disc = cdp_backend.discover_endpoints(ports=[9222])
+        self.assertTrue(disc["ok"])
+        self.assertEqual(disc["found"], 1)
+        self.assertEqual(disc["endpoints"][0]["port"], 9222)
+
+        fake_client = MagicMock()
+        fake_client.__enter__.return_value = fake_client
+        fake_client.call.side_effect = [
+            {},  # scroll mouseWheel
+            {"result": {"value": True}},  # wait_for matched
+        ]
+        with patch.object(cdp_backend, "_resolve_target_ws", return_value=({"ws_url": "ws://127.0.0.1:9222/x", "title": "T", "url": "U"}, None)), \
+                patch.object(cdp_backend, "CDPClient", return_value=fake_client):
+            sc = cdp_backend.execute(action="scroll", dy=240, x=100, y=150)
+            wf = cdp_backend.execute(action="wait_for", selector="#ready", timeout=1.0)
+        self.assertTrue(sc["ok"])
+        self.assertTrue(wf["ok"])
+        self.assertTrue(wf["matched"])
+
+    def test_bg_look_returns_compact_uia_without_image_when_sufficient(self):
+        with patch.object(bg_window, "look_window", return_value={
+            "ok": True, "success": True, "backend": "bg_window", "action": "bg_look",
+            "strategy": "uia_tree", "hwnd": 77, "control_count": 5, "controls": [],
+        }):
+            res = _run("bg_look", hwnd=77)["result"]
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["strategy"], "uia_tree")
 
 
 if __name__ == "__main__":

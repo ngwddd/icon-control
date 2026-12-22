@@ -62,12 +62,13 @@ SPECS: list[ToolSpec] = [
         name='bg_preview',
         effects=('observe',),
         zone='Z0',
-        description='Start, inspect, or stop the read-only local live preview server showing background frames, virtual AI cursor, and current intent.',
+        description='Start, inspect, pause, resume, or stop the local Live Preview v2 console showing background frames, virtual AI cursor, live intent, and action timeline.',
         read_only=True,
         schema={
             'type': 'object',
             'properties': {
-                'action': {'type': 'string', 'enum': ['status', 'start', 'stop'], 'default': 'status'},
+                'action': {'type': 'string', 'enum': ['status', 'start', 'stop', 'pause', 'resume'], 'default': 'status'},
+                'reason': {'type': 'string', 'description': 'Optional pause reason when action=pause'},
             },
             'additionalProperties': False,
         },

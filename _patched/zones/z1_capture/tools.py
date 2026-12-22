@@ -105,4 +105,22 @@ SPECS: list[ToolSpec] = [
             'additionalProperties': False,
         },
     ),
+    ToolSpec(
+        name='bg_look',
+        effects=('screen_read',),
+        zone='Z1',
+        description='Low-cost focus-safe background window observation: picks the cheapest sufficient view (compact UIA tree -> WinRT OCR -> offscreen PrintWindow JPEG) without stealing focus or moving the mouse.',
+        read_only=True,
+        schema={
+            'type': 'object',
+            'properties': {
+                'hwnd': {'type': 'integer', 'description': 'Target window handle'},
+                'mode': {'type': 'string', 'enum': ['auto', 'uia', 'ocr', 'image'], 'default': 'auto'},
+                'max_nodes': {'type': 'integer', 'default': 60},
+                'include_image': {'type': 'boolean', 'default': False},
+            },
+            'required': ['hwnd'],
+            'additionalProperties': False,
+        },
+    ),
 ]
