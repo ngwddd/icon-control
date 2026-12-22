@@ -1492,6 +1492,7 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             save=bool(arguments.get("save", False)),
             intent=str(arguments.get("intent", "")),
             capture_after=bool(arguments.get("capture_after", False)),
+            verify_change=bool(arguments.get("verify_change", False)),
         )
         screenshot_data = {"error": "intentionally skipped"}
 
@@ -1573,6 +1574,9 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             text=arguments.get("text"),
             text_contains=arguments.get("text_contains"),
             key=arguments.get("key"),
+            files=arguments.get("files"),
+            download_dir=arguments.get("download_dir"),
+            verify_change=bool(arguments.get("verify_change", False)),
             reason=arguments.get("reason"),
             fmt=str(arguments.get("format", "jpeg")),
             quality=int(arguments.get("quality", 80)),

@@ -320,14 +320,14 @@ SPECS: list[ToolSpec] = [
         name='bg_act',
         effects=('input', 'text_entry'),
         zone='Z3',
-        description='Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch, office_read, office_write) without moving the physical cursor or stealing focus. Supports SoM mark_id and pluggable visual_query grounding.',
+        description='Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch, read_text, select_all, undo, clear, copy, paste, park, unpark, office_read, office_write) without moving the cursor or stealing focus. Supports SoM mark_id, visual_query grounding, and verify_change causality/stuck-loop detection.',
         read_only=False,
         schema={
             'type': 'object',
             'properties': {
                 'action': {
                     'type': 'string',
-                    'enum': ['click', 'double_click', 'right_click', 'type', 'key_press', 'scroll', 'invoke', 'set_value', 'toggle', 'select', 'launch', 'office_read', 'office_write'],
+                    'enum': ['click', 'double_click', 'right_click', 'type', 'key_press', 'scroll', 'invoke', 'set_value', 'toggle', 'select', 'launch', 'read_text', 'select_all', 'undo', 'clear', 'copy', 'paste', 'park', 'unpark', 'office_read', 'office_write'],
                 },
                 'hwnd': {'type': 'integer', 'description': 'Target window handle (required except for launch/office_*)'},
                 'x': {'type': 'number'},
@@ -356,6 +356,7 @@ SPECS: list[ToolSpec] = [
                 'save': {'type': 'boolean', 'default': False},
                 'intent': {'type': 'string', 'default': ''},
                 'capture_after': {'type': 'boolean', 'default': False},
+                'verify_change': {'type': 'boolean', 'default': False, 'description': 'Compare before/after offscreen frames to detect causality and stuck loops'},
             },
             'required': ['action'],
             'additionalProperties': False,
@@ -364,17 +365,17 @@ SPECS: list[ToolSpec] = [
     ToolSpec(
         name='cdp_act',
         effects=('input', 'text_entry', 'screen_read'),
-        read_actions=('targets', 'version', 'discover', 'query', 'snapshot', 'capture'),
+        read_actions=('targets', 'version', 'discover', 'query', 'snapshot', 'capture', 'downloads'),
         action_default='targets',
         zone='Z3',
-        description='Control local Chrome, Edge, or Electron windows in the background over loopback CDP with Shadow DOM & iframe piercing, compact ref snapshots, and human handoff.',
+        description='Control local Chrome, Edge, or Electron windows in the background over loopback CDP with Shadow DOM & iframe piercing, compact ref snapshots, silent file upload/downloads, DOM causality checks, and human handoff.',
         read_only=False,
         schema={
             'type': 'object',
             'properties': {
                 'action': {
                     'type': 'string',
-                    'enum': ['launch', 'discover', 'targets', 'version', 'navigate', 'query', 'snapshot', 'eval', 'click', 'type', 'key_press', 'scroll', 'wait_for', 'new_tab', 'close_tab', 'capture', 'handoff'],
+                    'enum': ['launch', 'discover', 'targets', 'version', 'navigate', 'query', 'snapshot', 'eval', 'click', 'type', 'key_press', 'scroll', 'wait_for', 'new_tab', 'close_tab', 'upload_file', 'downloads', 'capture', 'handoff'],
                     'default': 'targets',
                 },
                 'host': {'type': 'string', 'default': '127.0.0.1'},
@@ -398,6 +399,9 @@ SPECS: list[ToolSpec] = [
                 'text': {'type': 'string'},
                 'text_contains': {'type': 'string'},
                 'key': {'type': 'string'},
+                'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Local file path(s) for silent upload_file (no OS file dialog)'},
+                'download_dir': {'type': 'string', 'description': 'Target directory for action=downloads'},
+                'verify_change': {'type': 'boolean', 'default': False, 'description': 'Compare before/after DOM signature and detect stuck loops'},
                 'reason': {'type': 'string', 'description': 'Human handoff prompt shown in Live Preview Control Center'},
                 'format': {'type': 'string', 'enum': ['jpeg', 'png'], 'default': 'jpeg'},
                 'quality': {'type': 'integer', 'default': 80},

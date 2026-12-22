@@ -1,3 +1,11 @@
+## v1.5.3 — 通用插件终极打磨版
+
+- **Tool Profiles 工具精简档位（`ICON_CONTROL_PROFILE`）**：支持 `full`（105 工具，默认）、`background`（25 工具）、`minimal`（12 工具，最高省 ~85% schema Token）、`browser`（8 工具），与 `DSH_TOOLS_ALLOW/DENY` 正交生效。
+- **动作因果检测与死循环刹车（`_patched/backends/causality.py`）**：`bg_act` 与 `cdp_act` 新增 `verify_change=true`（自动比对动作前后画面差量 / DOM 签名），同一目标连续 3 次零变化时输出 `stuck_loop_warning` 与换策略建议。
+- **CDP 后台静默文件上传与下载管理**：`cdp_act` 新增 `upload_file`（走 `DOM.setFileInputFiles`，穿透 Shadow DOM/iframe，零 Windows 文件框弹窗）与 `downloads`（定向下载目录与文件列举）。
+- **后台停靠、黑帧自救、每窗口 DPI 与原生读全文/编辑**：`bg_act` 新增 `park`/`unpark`（无激活停靠离屏区保持 GPU 绘制）、`read_text`（TOM / `WM_GETTEXT` / UIA 极速读全文）和 `select_all`/`undo`/`clear`/`copy`/`paste`；`bg_capture` 新增黑帧重绘自救、WGC 探测与 Per-Monitor DPI 信息。
+- **一键 Skill 注入与自检运维**：`icon-control setup --profile ... --with-skill` 自动写入精简 Agent Skill 并支持 `--undo` 清理；新增 `doctor.py --fix` 一键清理僵尸锁与卡住的本地急停，以及 `icon-control upgrade` 最新版本检查。
+
 ## v1.5.2 — 视觉定位大脑、现代 Web/办公穿透与零门槛控制中心
 
 - **离线 Set-of-Mark（SoM）与可插拔视觉定位大脑（`_patched/grounding.py`）**：`bg_look(mode="som")` 融合 UIA、WinRT OCR 与 OpenCV 边缘轮廓为离屏窗口打数字编号标签并缓存坐标；`bg_act` 新增 `mark_id` 与 `visual_query`，原生支持 OpenAI 兼容视觉定位端点（UI-TARS / Qwen-VL / Ollama / vLLM）及 Google Gemini `box_2d` 视觉定位。

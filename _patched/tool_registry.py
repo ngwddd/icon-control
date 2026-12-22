@@ -49,17 +49,85 @@ def get(name: str):
     return TOOLS.get(resolve(name))
 
 
+PROFILE_ENV = "ICON_CONTROL_PROFILE"
+
+# Curated tool subsets to cut MCP tools/list schema tokens when an agent only
+# needs focused background or browser control. Default "full" publishes all tools.
+PROFILE_PRESETS: dict[str, frozenset[str] | None] = {
+    "full": None,
+    "minimal": frozenset({
+        "list_windows",
+        "bg_status",
+        "bg_preview",
+        "bg_capture",
+        "bg_look",
+        "bg_act",
+        "cdp_act",
+        "bg_worker",
+        "seat_call",
+        "control_status",
+        "get_window_info",
+        "wait_for",
+    }),
+    "background": frozenset({
+        "list_windows",
+        "get_window_info",
+        "bg_status",
+        "bg_preview",
+        "bg_capture",
+        "bg_look",
+        "bg_act",
+        "cdp_act",
+        "bg_worker",
+        "seat_call",
+        "control_status",
+        "control_claim",
+        "screenshot_window",
+        "ui_tree",
+        "ui_find",
+        "ui_click",
+        "ui_invoke",
+        "ui_set_text",
+        "type_verified",
+        "ocr_read",
+        "find_text",
+        "find_element",
+        "element_state",
+        "element_action",
+        "wait_for",
+    }),
+    "browser": frozenset({
+        "bg_status",
+        "bg_preview",
+        "cdp_act",
+        "bg_worker",
+        "seat_call",
+        "control_status",
+        "list_windows",
+        "wait_for",
+    }),
+}
+
+
+def active_profile() -> str:
+    raw = (os.environ.get(PROFILE_ENV) or "full").strip().lower()
+    return raw if raw in PROFILE_PRESETS else "full"
+
+
 def _csv(env: str) -> set:
     raw = os.environ.get(env, "") or ""
     return {x.strip() for x in raw.split(",") if x.strip()}
 
 
 def _allowed(name: str) -> bool:
-    """DSH_TOOLS_ALLOW / DSH_TOOLS_DENY 过滤（P0-4）。
+    """ICON_CONTROL_PROFILE + DSH_TOOLS_ALLOW / DSH_TOOLS_DENY 过滤。
 
     同时控制工具可见性与实际执行，包括别名、宏和脚本的内部调用。
     """
     name = resolve(name) or name
+    preset = PROFILE_PRESETS.get(active_profile())
+    if preset is not None and name not in preset:
+        return False
     allow = {resolve(n) or n for n in _csv('DSH_TOOLS_ALLOW')}
     deny = {resolve(n) or n for n in _csv('DSH_TOOLS_DENY')}
     if allow and name not in allow:
@@ -109,6 +177,8 @@ def summary() -> dict:
         counts[s.zone] = counts.get(s.zone, 0) + 1
     return {
         "total": len(TOOLS),
+        "enabled": len(all_tools()),
+        "profile": active_profile(),
         "by_zone": counts,
         "zone_names": ZONE_NAMES,
         "read_only": sum(1 for s in TOOLS.values() if s.read_only),

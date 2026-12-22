@@ -2,11 +2,19 @@
 
 Windows 桌面控制 MCP：支持**后台无焦点自主运行**与受约束前台桌面控制，让 AI 通过离屏截图、UI Automation、RichEdit TOM、CDP、持久化代码 Worker、隔离席位代理及 OCR/宏操作桌面与网页。
 
-**v1.5.2 Stable** · **105 个 Windows 桌面与后台工具** · **13 个独立浏览器工具** · **MIT**
+**v1.5.3 Stable** · **105 个 Windows 桌面与后台工具（支持 minimal / background / browser 精简档位）** · **13 个独立浏览器工具** · **MIT**
 
-> v1.5.2 在保持 105 工具零膨胀的前提下，新增**离线 Set-of-Mark 数字标号 + 可插拔视觉定位大脑**、**CDP v2（Shadow DOM / iframe 穿透、紧凑 `ref` 快照、人机登录交接）**、**Excel/Word 无焦点 COM 通道**、**`icon-control dashboard` 本地控制中心 / `setup` 一键客户端配置**与**WSL2/Docker/命名 VM 一键隔离舱编排**。详情见 [v1.5.2 发布说明](docs/v1.5/RELEASE-v1.5.2.md)。
+> v1.5.3 聚焦通用 Computer Use 插件的实战极限打磨：**Tool Profiles 工具精简档位（最高省 85% 上下文 Token）**、**动作因果变化检测与死循环刹车**、**CDP 后台静默文件上传（不弹系统文件框）与下载管理**、**后台离屏停靠（`park`/`unpark`）+ 黑帧自救 + Per-Monitor DPI**、**1 ms 原生读全文与编辑消息**，以及 **`setup --with-skill` 一键技能注入、`doctor --fix` 与 `upgrade` 版本检查**。详情见 [v1.5.3 发布说明](docs/v1.5/RELEASE-v1.5.3.md)。
 
-[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.2 发布说明](docs/v1.5/RELEASE-v1.5.2.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.3 发布说明](docs/v1.5/RELEASE-v1.5.3.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+
+## v1.5.3 更新（通用插件终极打磨版）
+
+- **工具档位预设（`ICON_CONTROL_PROFILE`）**：新增 `minimal`（12 工具，省 ~85% schema Token）、`background`（25 工具）、`browser`（8 工具）和 `full`（105 工具），支持 `icon-control setup --profile minimal --with-skill`。
+- **动作因果检测与死循环刹车**：`bg_act` 与 `cdp_act` 新增 `verify_change=true`，动作前后自动比对画面或 DOM 签名，连续 3 次零变化时主动输出 `stuck_loop_warning` 引导模型切换策略。
+- **CDP 后台静默上传与下载管理**：`cdp_act` 新增 `upload_file`（走 `DOM.setFileInputFiles`，穿透 Shadow DOM/iframe 且完全不弹 Windows 文件对话框）与 `downloads`（受控下载目录配置与文件列举）。
+- **离屏停靠、黑帧自救、Per-Monitor DPI 与 1 ms 读全文**：`bg_act` 新增 `park`/`unpark`（无激活停靠离屏区保持 GPU 正常渲染）、`read_text`（TOM / `WM_GETTEXT` / UIA 极速读全文）和 `select_all`/`undo`/`clear`/`copy`/`paste`；`bg_capture` 增强黑帧刷新重试与每窗口 DPI 报告。
+- **即插即用生态体验**：`icon-control setup --with-skill` 自动为 Claude Code / Codex / Cursor / Antigravity 写入精简后台技能指南；新增 `doctor.py --fix` 一键修复僵尸锁与本地急停，以及 `icon-control upgrade` 版本与哈希检查。
 
 ## v1.5.2 更新（视觉定位大脑、现代 Web/办公穿透与零门槛控制中心）
 

@@ -76,7 +76,7 @@ def initialize(bridge_port=None, register_ui=False):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio','seat-agent','dashboard','setup','seat'],nargs='?',default='stdio')
+    parser.add_argument('command',choices=['stdio','http','bridge','init','check','client-add','config','browser-stdio','seat-agent','dashboard','setup','seat','upgrade'],nargs='?',default='stdio')
     parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--bridge-port',type=int)
     parser.add_argument('--register-ui',action='store_true')
@@ -99,6 +99,10 @@ def main():
                         help='Default execution backend for config/setup generation (v1.5.0+)')
     parser.add_argument('--client', choices=['claude-desktop', 'claude-code', 'cursor', 'antigravity', 'codex'],
                         help='Target MCP client for `icon-control setup`')
+    parser.add_argument('--profile', choices=['full', 'background', 'minimal', 'browser'], default='full',
+                        help='Tool surface profile for config/setup (v1.5.3+)')
+    parser.add_argument('--with-skill', action='store_true',
+                        help='Also install the concise Agent Skill guide during `icon-control setup`')
     parser.add_argument('--dry-run', action='store_true', help='Preview config changes without writing')
     parser.add_argument('--undo', action='store_true', help='Restore latest client config backup')
     parser.add_argument('--no-open', action='store_true', help='Do not open browser automatically for dashboard')
@@ -153,6 +157,8 @@ def main():
             env['ICON_CONTROL_BACKEND'] = args.backend
         elif backends.configured_backend() != 'auto':
             env['ICON_CONTROL_BACKEND'] = backends.configured_backend()
+        if args.profile and args.profile != 'full':
+            env['ICON_CONTROL_PROFILE'] = args.profile
         client = dict(command=str(Path(sys.executable).absolute()),
                       args=['-m', 'computer_mcp.launcher', 'stdio'],
                       env=env)
@@ -165,12 +171,49 @@ def main():
         out = setup_clients.setup_client(
             args.client,
             backend=args.backend or 'auto',
+            profile=args.profile or 'full',
             policy_mode=args.policy,
+            with_skill=args.with_skill,
             dry_run=args.dry_run,
             undo=args.undo,
         )
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0 if out.get('ok') else 1
+    if args.command == 'upgrade':
+        from urllib import request as _urlreq
+        repo = os.environ.get('ICON_CONTROL_RELEASE_REPO', 'ngwddd/icon-control')
+        api_url = f'https://api.github.com/repos/{repo}/releases/latest'
+        try:
+            req = _urlreq.Request(api_url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': f'icon-control/{__version__}'})
+            with _urlreq.urlopen(req, timeout=8) as resp:
+                rel = json.loads(resp.read().decode('utf-8', errors='replace'))
+            latest_tag = str(rel.get('tag_name') or '')
+            latest_ver = latest_tag.lstrip('v')
+            whl = next((a for a in (rel.get('assets') or []) if str(a.get('name', '')).endswith('.whl')), None)
+            sums = next((a for a in (rel.get('assets') or []) if str(a.get('name', '')) == 'SHA256SUMS.txt'), None)
+            def _ver_key(v: str):
+                import re as _re
+                return tuple(int(x) for x in _re.findall(r'\d+', v)[:4])
+            up_to_date = bool(latest_ver) and _ver_key(__version__) >= _ver_key(latest_ver)
+            out = {
+                'ok': True,
+                'current_version': __version__,
+                'latest_version': latest_ver or None,
+                'latest_tag': latest_tag or None,
+                'up_to_date': up_to_date,
+                'release_url': rel.get('html_url'),
+                'wheel_url': whl.get('browser_download_url') if whl else None,
+                'sha256sums_url': sums.get('browser_download_url') if sums else None,
+                'install_command': (
+                    f'python -m pip install --upgrade "{whl["browser_download_url"]}"'
+                    if (whl and not up_to_date) else None
+                ),
+            }
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({'ok': False, 'current_version': __version__, 'error': f'{type(exc).__name__}: {exc}'}, ensure_ascii=False, indent=2))
+            return 1
     if args.command == 'seat':
         from computer_mcp.backends import seat_orchestrator
         if args.seat_action == 'up':

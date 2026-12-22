@@ -129,7 +129,9 @@ def probe_native_win32_and_som() -> dict:
     try:
         som = bg_window.look_window(st["hwnd"], mode="som")
         apply_mark = next((m for m in (som.get("marks") or []) if "Apply" in str(m.get("label") or "")), None)
-        typed = bg_window.execute_action(action="type", hwnd=st["hwnd"], text="Matrix 1.5.2 OK", intent="Matrix type")
+        parked = bg_window.execute_action(action="park", hwnd=st["hwnd"], intent="Park offscreen")
+        typed = bg_window.execute_action(action="type", hwnd=st["hwnd"], text="Matrix 1.5.3 OK", intent="Matrix type")
+        read_res = bg_window.execute_action(action="read_text", hwnd=st["hwnd"], intent="Fast read_text")
         if apply_mark:
             clicked = bg_window.execute_action(
                 action="click",
@@ -140,14 +142,23 @@ def probe_native_win32_and_som() -> dict:
             )
         else:
             clicked = bg_window.execute_action(action="click", hwnd=st["hwnd"], x=60, y=90, intent="Matrix click")
+        unparked = bg_window.execute_action(action="unpark", hwnd=st["hwnd"], intent="Restore parked window")
         time.sleep(0.08)
         fg1, cur1 = _fg(), _cursor()
         txt = _get_text(st["edit"])
         return {
-            "case": "Native Win32 + Offline SoM (minimized Edit+Button)",
-            "ok": bool(som.get("ok") and som.get("mark_count", 0) >= 2 and typed.get("ok") and clicked.get("ok") and txt == "Matrix 1.5.2 OK" and st["clicks"] == 1 and fg0 == fg1),
+            "case": "Native Win32 + Offline SoM + Park + read_text",
+            "ok": bool(
+                som.get("ok") and som.get("mark_count", 0) >= 2
+                and parked.get("ok") and unparked.get("ok")
+                and typed.get("ok") and clicked.get("ok")
+                and read_res.get("ok") and read_res.get("text") == "Matrix 1.5.3 OK"
+                and txt == "Matrix 1.5.3 OK" and st["clicks"] == 1 and fg0 == fg1
+            ),
             "som_marks": som.get("mark_count"),
             "used_som_mark": bool(apply_mark),
+            "read_text_channel": read_res.get("channel"),
+            "dpi": typed.get("dpi"),
             "type_channel": typed.get("channel"),
             "click_channel": clicked.get("channel"),
             "foreground_unchanged": fg0 == fg1,
@@ -162,9 +173,13 @@ def probe_native_win32_and_som() -> dict:
 def probe_cdp_shadow_and_iframe() -> dict:
     fg0, cur0 = _fg(), _cursor()
     t0 = time.perf_counter()
+    import tempfile
+    from pathlib import Path
+
     html = (
         '<!doctype html><title>ShadowIframe</title>'
         '<div id="host"></div>'
+        '<input id="up" type="file">'
         '<iframe id="fr" style="border:0;width:260px;height:80px" '
         'srcdoc="<button id=ib onclick=this.textContent=12345>IframeBtn</button>"></iframe>'
         '<script>'
@@ -175,42 +190,56 @@ def probe_cdp_shadow_and_iframe() -> dict:
     )
     launched = cdp_backend.launch_browser_cdp(
         browser="auto",
-        profile="matrix-probe-152",
+        profile="matrix-probe-153",
         headless=True,
         url="data:text/html;charset=utf-8," + urlparse.quote(html),
         timeout=12.0,
     )
     if not launched.get("ok"):
-        return {"case": "CDP v2 Shadow DOM + iframe + ref snapshot", "ok": False, "error": launched.get("error")}
+        return {"case": "CDP v2 Shadow DOM + iframe + silent upload", "ok": False, "error": launched.get("error")}
     pid = launched.get("pid")
     port = launched["port"]
     try:
-        wf = cdp_backend.execute(action="wait_for", port=port, selector="#ib", timeout=5.0)
-        snap = cdp_backend.execute(action="snapshot", port=port)
-        elems = snap.get("elements") or []
-        shadow_input = next((e for e in elems if e.get("tag") == "input" and e.get("in_shadow")), None)
-        shadow_btn = next((e for e in elems if "ShadowGo" in str(e.get("name") or "") and e.get("in_shadow")), None)
-        iframe_btn = next((e for e in elems if "IframeBtn" in str(e.get("name") or "") and e.get("in_iframe")), None)
+        with tempfile.TemporaryDirectory() as td:
+            up_file = Path(td) / "silent_upload.txt"
+            up_file.write_text("Icon Control 1.5.3 silent upload", encoding="utf-8")
 
-        tp = cdp_backend.execute(action="type", port=port, ref=shadow_input["ref"], text="IC152") if shadow_input else {"ok": False}
-        ck1 = cdp_backend.execute(action="click", port=port, ref=shadow_btn["ref"]) if shadow_btn else {"ok": False}
-        ck2 = cdp_backend.execute(action="click", port=port, ref=iframe_btn["ref"]) if iframe_btn else {"ok": False}
-        ev = cdp_backend.execute(action="eval", port=port, expression="document.title")
-        iframe_readback = cdp_backend.execute(action="query", port=port, selector="#ib")
-        ib_text = ((iframe_readback.get("elements") or [{}])[0]).get("text")
-        cap = cdp_backend.execute(action="capture", port=port, include_image=False)
-        fg1, cur1 = _fg(), _cursor()
-        return {
-            "case": f"CDP v2 {launched.get('browser')} (Shadow DOM + iframe + ref)",
-            "ok": bool(wf.get("ok") and snap.get("ok") and tp.get("ok") and ck1.get("ok") and ck2.get("ok") and ev.get("value") == "SHADOW:IC152" and ib_text == "12345" and cap.get("ok") and fg0 == fg1),
-            "snapshot_count": snap.get("count"),
-            "title_after": ev.get("value"),
-            "iframe_button_after": ib_text,
-            "capture_bytes": cap.get("size_bytes"),
-            "foreground_unchanged": fg0 == fg1,
-            "cursor_unchanged": cur0 == cur1,
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
-        }
+            wf = cdp_backend.execute(action="wait_for", port=port, selector="#ib", timeout=5.0)
+            snap = cdp_backend.execute(action="snapshot", port=port)
+            elems = snap.get("elements") or []
+            shadow_input = next((e for e in elems if e.get("tag") == "input" and e.get("in_shadow")), None)
+            shadow_btn = next((e for e in elems if "ShadowGo" in str(e.get("name") or "") and e.get("in_shadow")), None)
+            iframe_btn = next((e for e in elems if "IframeBtn" in str(e.get("name") or "") and e.get("in_iframe")), None)
+
+            tp = cdp_backend.execute(action="type", port=port, ref=shadow_input["ref"], text="IC153") if shadow_input else {"ok": False}
+            ck1 = cdp_backend.execute(action="click", port=port, ref=shadow_btn["ref"], verify_change=True) if shadow_btn else {"ok": False}
+            ck2 = cdp_backend.execute(action="click", port=port, ref=iframe_btn["ref"]) if iframe_btn else {"ok": False}
+            up = cdp_backend.execute(action="upload_file", port=port, selector="#up", files=[str(up_file)])
+            dl = cdp_backend.execute(action="downloads", port=port, download_dir=td)
+            ev = cdp_backend.execute(action="eval", port=port, expression="document.title")
+            iframe_readback = cdp_backend.execute(action="query", port=port, selector="#ib")
+            ib_text = ((iframe_readback.get("elements") or [{}])[0]).get("text")
+            cap = cdp_backend.execute(action="capture", port=port, include_image=False)
+            fg1, cur1 = _fg(), _cursor()
+            return {
+                "case": f"CDP {launched.get('browser')} (Shadow DOM + iframe + silent upload + causality)",
+                "ok": bool(
+                    wf.get("ok") and snap.get("ok") and tp.get("ok")
+                    and ck1.get("ok") and ck1.get("dom_changed") is True
+                    and ck2.get("ok") and up.get("ok") and up.get("attached_names") == ["silent_upload.txt"]
+                    and dl.get("ok") and ev.get("value") == "SHADOW:IC153" and ib_text == "12345"
+                    and cap.get("ok") and fg0 == fg1
+                ),
+                "snapshot_count": snap.get("count"),
+                "title_after": ev.get("value"),
+                "iframe_button_after": ib_text,
+                "uploaded_files": up.get("attached_names"),
+                "dom_changed": ck1.get("dom_changed"),
+                "capture_bytes": cap.get("size_bytes"),
+                "foreground_unchanged": fg0 == fg1,
+                "cursor_unchanged": cur0 == cur1,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            }
     finally:
         if pid:
             try:

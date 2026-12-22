@@ -365,12 +365,44 @@ def check_background_backends() -> list[dict]:
     return out
 
 
+def apply_self_fixes() -> list[dict]:
+    """Safe automatic repairs for doctor --fix (stale locks & latched local stop)."""
+    actions: list[dict] = []
+    try:
+        from computer_mcp import locks, policy
+        import json as _json
+
+        removed = 0
+        for path in locks.lock_dir().glob("*.lock"):
+            try:
+                rec = locks.LockRecord(**_json.loads(path.read_text(encoding="utf-8")))
+                if rec.expired():
+                    path.unlink(missing_ok=True)
+                    removed += 1
+            except Exception:
+                try:
+                    path.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+        actions.append(_r("自动清理僵尸锁", "ok", f"已清理 {removed} 个过期窗口锁"))
+        if policy.is_local() and policy.runtime_state() == "stopped":
+            policy.resume()
+            actions.append(_r("自动解除本地急停", "ok", "已恢复本地执行策略为 ready"))
+    except Exception as exc:  # noqa: BLE001
+        actions.append(_r("自动修复", "warn", f"修复失败: {exc}"))
+    return actions
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true", help="输出 JSON")
+    ap.add_argument("--fix", action="store_true", help="自动清理僵尸锁并解除卡住的本地急停")
     args = ap.parse_args()
 
     results: list[dict] = []
+    if args.fix:
+        results.extend(apply_self_fixes())
     for fn in (check_identity, check_display, check_input,
                check_drivers, check_patch, check_memory,
                check_background_backends):

@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-22T19:15:12Z",
+ "generated_at": "2026-12-22T20:01:23Z",
  "source": "tools/snapshot_tools.py (registry -> docs/tools-snapshot.json)",
  "mcp_py_lines": 0,
  "tool_count": 105,
@@ -97,8 +97,8 @@
   },
   {
    "name": "bg_act",
-   "description": "Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch, office_read, office_write) without moving the physical cursor or stealing focus. Supports SoM mark_id and pluggable visual_query grounding.",
-   "block_sha1": "299b5f246a843892af541fd8af28f6847330f894",
+   "description": "Execute a focus-safe background action (click, double_click, right_click, type, key_press, scroll, invoke, set_value, toggle, select, launch, read_text, select_all, undo, clear, copy, paste, park, unpark, office_read, office_write) without moving the cursor or stealing focus. Supports SoM mark_id, visual_query grounding, and verify_change causality/stuck-loop detection.",
+   "block_sha1": "ed290b832dfdbb4cb327a6001a74dab1e98d47c0",
    "schema": {
     "type": "object",
     "properties": {
@@ -116,6 +116,14 @@
        "toggle",
        "select",
        "launch",
+       "read_text",
+       "select_all",
+       "undo",
+       "clear",
+       "copy",
+       "paste",
+       "park",
+       "unpark",
        "office_read",
        "office_write"
       ]
@@ -236,6 +244,11 @@
      "capture_after": {
       "type": "boolean",
       "default": false
+     },
+     "verify_change": {
+      "type": "boolean",
+      "default": false,
+      "description": "Compare before/after offscreen frames to detect causality and stuck loops"
      }
     },
     "required": [
@@ -534,8 +547,8 @@
   },
   {
    "name": "cdp_act",
-   "description": "Control local Chrome, Edge, or Electron windows in the background over loopback CDP with Shadow DOM & iframe piercing, compact ref snapshots, and human handoff.",
-   "block_sha1": "717a62d60331d515ae24c15f89f6f3c2fd7e2691",
+   "description": "Control local Chrome, Edge, or Electron windows in the background over loopback CDP with Shadow DOM & iframe piercing, compact ref snapshots, silent file upload/downloads, DOM causality checks, and human handoff.",
+   "block_sha1": "9b532afe1a04473df36bd89bb480596ead1ec32c",
    "schema": {
     "type": "object",
     "properties": {
@@ -557,6 +570,8 @@
        "wait_for",
        "new_tab",
        "close_tab",
+       "upload_file",
+       "downloads",
        "capture",
        "handoff"
       ],
@@ -640,6 +655,22 @@
      },
      "key": {
       "type": "string"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Local file path(s) for silent upload_file (no OS file dialog)"
+     },
+     "download_dir": {
+      "type": "string",
+      "description": "Target directory for action=downloads"
+     },
+     "verify_change": {
+      "type": "boolean",
+      "default": false,
+      "description": "Compare before/after DOM signature and detect stuck loops"
      },
      "reason": {
       "type": "string",

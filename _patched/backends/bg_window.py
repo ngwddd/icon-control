@@ -31,8 +31,12 @@ PW_RENDERFULLCONTENT = 0x00000002
 BI_RGB = 0
 DIB_RGB_COLORS = 0
 
+WM_NULL = 0x0000
 WM_GETOBJECT = 0x003D
 OBJID_NATIVEOM = -16
+WM_COMMAND = 0x0111
+BN_CLICKED = 0
+SMTO_ABORTIFHUNG = 0x0002
 WM_KEYDOWN = 0x0100
 WM_KEYUP = 0x0101
 WM_CHAR = 0x0102
@@ -49,6 +53,14 @@ WM_MOUSEHWHEEL = 0x020E
 BM_CLICK = 0x00F5
 EM_REPLACESEL = 0x00C2
 EM_SETSEL = 0x00B1
+WM_GETTEXT = 0x000D
+WM_GETTEXTLENGTH = 0x000E
+WM_COPY = 0x0301
+WM_PASTE = 0x0302
+WM_UNDO = 0x0304
+RDW_INVALIDATE = 0x0001
+RDW_UPDATENOW = 0x0100
+RDW_ALLCHILDREN = 0x0080
 
 MK_LBUTTON = 0x0001
 MK_RBUTTON = 0x0002
@@ -138,8 +150,28 @@ if IS_WINDOWS:
     user32.PostMessageW.restype = wt.BOOL
     user32.SendMessageW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     user32.SendMessageW.restype = wt.LPARAM
+    user32.SendMessageTimeoutW.argtypes = (
+        wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t)
+    )
+    user32.SendMessageTimeoutW.restype = wt.LPARAM
+    user32.GetDlgCtrlID.argtypes = (wt.HWND,)
+    user32.GetDlgCtrlID.restype = ctypes.c_int
+    user32.GetParent.argtypes = (wt.HWND,)
+    user32.GetParent.restype = wt.HWND
     user32.EnumChildWindows.argtypes = (wt.HWND, ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM), wt.LPARAM)
     user32.EnumChildWindows.restype = wt.BOOL
+    user32.RedrawWindow.argtypes = (wt.HWND, ctypes.c_void_p, wt.HANDLE, wt.UINT)
+    user32.RedrawWindow.restype = wt.BOOL
+    try:
+        user32.GetDpiForWindow.argtypes = (wt.HWND,)
+        user32.GetDpiForWindow.restype = wt.UINT
+    except AttributeError:
+        pass
+    try:
+        user32.GetDpiForSystem.argtypes = ()
+        user32.GetDpiForSystem.restype = wt.UINT
+    except AttributeError:
+        pass
 
     gdi32.CreateCompatibleDC.argtypes = (wt.HDC,)
     gdi32.CreateCompatibleDC.restype = wt.HDC
@@ -168,6 +200,203 @@ else:
 
 _LAST_SMALL: dict[int, bytes] = {}
 _FRAMES: dict[str, dict[str, Any]] = {}
+_PARKED_WINDOWS: dict[int, dict[str, int]] = {}
+
+
+def get_window_dpi_scale(hwnd: int) -> dict[str, Any]:
+    """Read Per-Monitor DPI for `hwnd` (Windows 10/11) so multi-monitor scaling stays exact."""
+    if not IS_WINDOWS or user32 is None or not hwnd:
+        return {"dpi": 96, "scale": 1.0, "system_dpi": 96}
+    try:
+        win_dpi = int(user32.GetDpiForWindow(int(hwnd)) or 96) if hasattr(user32, "GetDpiForWindow") else 96
+    except Exception:
+        win_dpi = 96
+    try:
+        sys_dpi = int(user32.GetDpiForSystem() or 96) if hasattr(user32, "GetDpiForSystem") else 96
+    except Exception:
+        sys_dpi = 96
+    return {
+        "dpi": win_dpi,
+        "scale": round(win_dpi / 96.0, 3),
+        "system_dpi": sys_dpi,
+        "relative_scale": round(win_dpi / max(1, sys_dpi), 3),
+    }
+
+
+def _wgc_module_available() -> bool:
+    try:
+        import importlib.util
+
+        return importlib.util.find_spec("winrt.windows.graphics.capture") is not None
+    except Exception:
+        return False
+
+
+def _park_window(hwnd: int) -> dict[str, Any]:
+    """Move `hwnd` off-screen without activation so GPU/DWM rendering stays alive without clutter."""
+    if not IS_WINDOWS or user32 is None:
+        return {"ok": False, "code": "background_unavailable", "error": "park requires Windows"}
+    hwnd_i = int(hwnd or 0)
+    if hwnd_i <= 0 or not user32.IsWindow(hwnd_i):
+        return {"ok": False, "code": "no_target", "error": f"Invalid window handle: {hwnd_i}"}
+    was_iconic = bool(user32.IsIconic(hwnd_i))
+    if was_iconic:
+        user32.ShowWindow(hwnd_i, focus_guard.SW_SHOWNOACTIVATE)
+    rc = wt.RECT()
+    if not user32.GetWindowRect(hwnd_i, ctypes.byref(rc)):
+        return {"ok": False, "code": "background_unavailable", "error": "GetWindowRect failed"}
+    if hwnd_i not in _PARKED_WINDOWS:
+        _PARKED_WINDOWS[hwnd_i] = {
+            "x": int(rc.left),
+            "y": int(rc.top),
+            "w": max(1, int(rc.right - rc.left)),
+            "h": max(1, int(rc.bottom - rc.top)),
+            "was_iconic": int(was_iconic),
+        }
+    # Place past the right virtual desktop edge (keeps compositor active, invisible on monitors)
+    virt_left = int(user32.GetSystemMetrics(76))   # SM_XVIRTUALSCREEN
+    virt_w = int(user32.GetSystemMetrics(78))      # SM_CXVIRTUALSCREEN
+    park_x = virt_left + max(virt_w, 1920) + 120
+    park_y = max(0, int(rc.top))
+    ok = bool(
+        user32.SetWindowPos(
+            hwnd_i,
+            focus_guard.HWND_BOTTOM,
+            park_x,
+            park_y,
+            0,
+            0,
+            focus_guard.SWP_NOSIZE | focus_guard.SWP_NOACTIVATE | focus_guard.SWP_SHOWWINDOW,
+        )
+    )
+    return {
+        "ok": ok,
+        "success": ok,
+        "channel": "win32_park",
+        "parked_pos": [park_x, park_y],
+        "saved_rect": _PARKED_WINDOWS[hwnd_i],
+    }
+
+
+def _unpark_window(hwnd: int) -> dict[str, Any]:
+    """Restore a previously parked window back to its original position without stealing focus."""
+    if not IS_WINDOWS or user32 is None:
+        return {"ok": False, "code": "background_unavailable", "error": "unpark requires Windows"}
+    hwnd_i = int(hwnd or 0)
+    saved = _PARKED_WINDOWS.pop(hwnd_i, None)
+    if saved is None:
+        return {"ok": True, "success": True, "channel": "win32_unpark", "was_parked": False}
+    ok = bool(
+        user32.SetWindowPos(
+            hwnd_i,
+            focus_guard.HWND_BOTTOM,
+            int(saved["x"]),
+            int(saved["y"]),
+            int(saved["w"]),
+            int(saved["h"]),
+            focus_guard.SWP_NOACTIVATE | focus_guard.SWP_SHOWWINDOW,
+        )
+    )
+    if saved.get("was_iconic"):
+        user32.ShowWindow(hwnd_i, focus_guard.SW_SHOWMINNOACTIVE)
+    return {"ok": ok, "success": ok, "channel": "win32_unpark", "was_parked": True, "restored_rect": saved}
+
+
+def _read_window_text_fast(hwnd: int) -> dict[str, Any]:
+    """Read full text from a background window in ~1ms (RichEdit TOM -> UIA -> WM_GETTEXT)."""
+    if not IS_WINDOWS or user32 is None:
+        return {"ok": False, "code": "background_unavailable", "error": "read_text requires Windows"}
+    # 1. Try RichEdit TOM first (best for Win11 Notepad / RichEdit)
+    try:
+        import pythoncom
+        import pywintypes
+        import win32com.client
+
+        inited = False
+        try:
+            pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
+            inited = True
+        except pywintypes.com_error as exc:
+            if exc.hresult != -2147417850:
+                inited = False
+        try:
+            for cand in [hwnd] + [c for c in _enum_children(hwnd) if "richedit" in _class_name(c).lower()]:
+                token = user32.SendMessageW(int(cand), WM_GETOBJECT, 0, OBJID_NATIVEOM)
+                if not token:
+                    continue
+                try:
+                    doc = win32com.client.Dispatch(
+                        pythoncom.ObjectFromLresult(int(token), pythoncom.IID_IDispatch, 0)
+                    )
+                    full = str(doc.Range(0, 0x7FFFFFFF).Text or "").rstrip("\r")
+                    return {
+                        "ok": True,
+                        "success": True,
+                        "channel": "richedit_tom",
+                        "target_hwnd": int(cand),
+                        "length": len(full),
+                        "text": full,
+                    }
+                except Exception:
+                    continue
+        finally:
+            if inited:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    # 2. Try Win32 WM_GETTEXT on Edit / Scintilla children
+    edit_children = [
+        c for c in _enum_children(hwnd)
+        if any(k in _class_name(c).lower() for k in ("edit", "scintilla"))
+    ]
+    targets = edit_children if edit_children else [hwnd]
+    best_text = ""
+    best_hwnd = targets[0]
+    for cand in targets:
+        length = int(user32.SendMessageW(int(cand), WM_GETTEXTLENGTH, 0, 0) or 0)
+        if length <= 0:
+            continue
+        buf = ctypes.create_unicode_buffer(min(length, 200_000) + 2)
+        user32.SendMessageW(int(cand), WM_GETTEXT, len(buf) - 1, ctypes.addressof(buf))
+        if len(buf.value) > len(best_text):
+            best_text = buf.value
+            best_hwnd = int(cand)
+    if best_text or edit_children:
+        return {
+            "ok": True,
+            "success": True,
+            "channel": "win32_wm_gettext",
+            "target_hwnd": best_hwnd,
+            "length": len(best_text),
+            "text": best_text,
+        }
+
+    # 3. Fallback to UIA ValuePattern / TextPattern
+    try:
+        import uiautomation as auto
+
+        root = auto.ControlFromHandle(int(hwnd))
+        if root:
+            vp = root.GetValuePattern()
+            if vp is not None:
+                val = str(vp.Value or "")
+                return {"ok": True, "success": True, "channel": "uia_value", "length": len(val), "text": val}
+            tp = root.GetTextPattern()
+            if tp is not None:
+                val = str(tp.DocumentRange.GetText(-1) or "")
+                return {"ok": True, "success": True, "channel": "uia_text", "length": len(val), "text": val}
+    except Exception:
+        pass
+
+    return {
+        "ok": False,
+        "code": "background_unavailable",
+        "error": "No readable text control found via TOM, WM_GETTEXT, or UIA; try bg_look(mode='ocr')",
+    }
 
 
 def _lparam(x: int, y: int) -> int:
@@ -269,8 +498,10 @@ def capture_window_offscreen(
         hbmp = gdi32.CreateCompatibleBitmap(hdc_win, width, height)
         old_obj = gdi32.SelectObject(hdc_mem, hbmp)
 
+        capture_method = "printwindow_full"
         printed = bool(user32.PrintWindow(hwnd_i, hdc_mem, PW_RENDERFULLCONTENT))
         if not printed:
+            capture_method = "printwindow_legacy"
             printed = bool(user32.PrintWindow(hwnd_i, hdc_mem, 0))
 
         bmi = BITMAPINFO()
@@ -291,6 +522,26 @@ def capture_window_offscreen(
         samples = max(1, len(raw) // step)
         non_black = sum(1 for i in range(0, len(raw) - 3, step) if raw[i] or raw[i + 1] or raw[i + 2])
         non_black_ratio = round(non_black / samples, 4)
+
+        # Black-frame recovery (v1.5.3): trigger a non-activating repaint + fallback PrintWindow(0)
+        if non_black_ratio < 0.01:
+            try:
+                user32.RedrawWindow(hwnd_i, None, None, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN)
+                time.sleep(0.02)
+                if user32.PrintWindow(hwnd_i, hdc_mem, 0):
+                    lines2 = gdi32.GetDIBits(hdc_mem, hbmp, 0, height, buf, ctypes.byref(bmi), DIB_RGB_COLORS)
+                    if lines2 == height:
+                        raw2 = buf.raw
+                        nb2 = sum(1 for i in range(0, len(raw2) - 3, step) if raw2[i] or raw2[i + 1] or raw2[i + 2])
+                        r2 = round(nb2 / samples, 4)
+                        if r2 > non_black_ratio:
+                            raw = raw2
+                            non_black_ratio = r2
+                            capture_method = "printwindow_redraw_recovery"
+            except Exception:
+                pass
+        black_frame = non_black_ratio < 0.01
+        dpi_info = get_window_dpi_scale(hwnd_i)
 
         image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).convert("RGB")
         diff_pct = _compute_diff(hwnd_i, image)
@@ -349,7 +600,12 @@ def capture_window_offscreen(
             "class_name": _class_name(hwnd_i),
             "frame_id": frame_id,
             "printed": printed,
+            "capture_method": capture_method,
+            "black_frame_detected": black_frame,
+            "wgc_available": _wgc_module_available(),
+            "dpi": dpi_info,
             "was_iconic": was_iconic,
+            "parked": hwnd_i in _PARKED_WINDOWS,
             "window_rect": {"x": int(rc.left), "y": int(rc.top), "w": width, "h": height},
             "image_size": {"w": out_img.width, "h": out_img.height},
             "non_black_ratio": non_black_ratio,
@@ -636,6 +892,7 @@ def execute_action(
     save: bool = False,
     intent: str = "",
     capture_after: bool = False,
+    verify_change: bool = False,
     lock_timeout: float = 5.0,
 ) -> dict[str, Any]:
     """Execute a focus-safe background action on a window without stealing mouse or focus."""
@@ -701,13 +958,47 @@ def execute_action(
             pid = focus_guard.window_pid(hwnd_i)
             title = _window_title(hwnd_i)
             was_iconic = snap.iconic
-            if was_iconic:
+            if was_iconic and act not in ("park", "unpark"):
                 user32.ShowWindow(hwnd_i, focus_guard.SW_SHOWNOACTIVATE)
                 time.sleep(0.02)
+
+            if verify_change and act not in ("read_text", "park", "unpark"):
+                # Prime the per-window thumbnail baseline so after-action diff is exact.
+                capture_window_offscreen(hwnd_i, include_image=False, publish_preview=False)
 
             outcome: dict[str, Any] | None = None
             cursor_hint: dict[str, Any] | None = None
             grounding_meta: dict[str, Any] | None = None
+
+            if act == "park":
+                outcome = _park_window(hwnd_i)
+            elif act == "unpark":
+                outcome = _unpark_window(hwnd_i)
+            elif act == "read_text":
+                outcome = _read_window_text_fast(hwnd_i)
+            elif act in ("select_all", "undo", "clear", "copy", "paste"):
+                edit_children = [
+                    c for c in _enum_children(hwnd_i)
+                    if any(k in _class_name(c).lower() for k in ("edit", "richedit", "scintilla"))
+                ]
+                target = edit_children[0] if edit_children else hwnd_i
+                if act == "select_all":
+                    user32.SendMessageW(target, EM_SETSEL, 0, -1)
+                    outcome = {"ok": True, "success": True, "channel": "win32_em_setsel", "target_hwnd": target}
+                elif act == "undo":
+                    user32.SendMessageW(target, WM_UNDO, 0, 0)
+                    outcome = {"ok": True, "success": True, "channel": "win32_wm_undo", "target_hwnd": target}
+                elif act == "clear":
+                    user32.SendMessageW(target, EM_SETSEL, 0, -1)
+                    empty = ctypes.create_unicode_buffer("")
+                    user32.SendMessageW(target, EM_REPLACESEL, 1, ctypes.addressof(empty))
+                    outcome = {"ok": True, "success": True, "channel": "win32_clear", "target_hwnd": target}
+                elif act == "copy":
+                    user32.SendMessageW(target, WM_COPY, 0, 0)
+                    outcome = {"ok": True, "success": True, "channel": "win32_wm_copy", "target_hwnd": target}
+                elif act == "paste":
+                    user32.SendMessageW(target, WM_PASTE, 0, 0)
+                    outcome = {"ok": True, "success": True, "channel": "win32_wm_paste", "target_hwnd": target}
 
             # v1.5.2: Resolve Set-of-Mark `mark_id` or external `visual_query` to client coordinates
             if mark_id is not None:
@@ -796,8 +1087,16 @@ def execute_action(
                         cls = _class_name(target).lower()
                         lp = _lparam(lx, ly)
                         if act == "click" and cls == "button":
-                            user32.PostMessageW(target, BM_CLICK, 0, 0)
-                            channel = "win32_bm_click"
+                            # Prefer WM_COMMAND(BN_CLICKED) on parent: fires button handler without
+                            # Win32 Button's internal SetFocus activation on non-minimized windows.
+                            ctrl_id = int(user32.GetDlgCtrlID(target) or 0)
+                            parent = int(user32.GetParent(target) or 0)
+                            if ctrl_id > 0 and parent > 0:
+                                user32.PostMessageW(parent, WM_COMMAND, (BN_CLICKED << 16) | (ctrl_id & 0xFFFF), target)
+                                channel = "win32_bn_clicked"
+                            else:
+                                user32.PostMessageW(target, BM_CLICK, 0, 0)
+                                channel = "win32_bm_click"
                         elif act == "right_click":
                             user32.PostMessageW(target, WM_MOUSEMOVE, 0, lp)
                             user32.PostMessageW(target, WM_RBUTTONDOWN, MK_RBUTTON, lp)
@@ -892,7 +1191,17 @@ def execute_action(
                 else:
                     outcome = {"ok": False, "code": "invalid_argument", "error": f"Unsupported bg_act action: {act!r}"}
 
-            no_raise = focus_guard.enforce(hwnd_i, snap, pid=pid)
+            if act in ("park", "unpark"):
+                no_raise = {"enabled": True, "skipped": True, "reason": f"intentional_{act}"}
+            else:
+                # Synchronize with target message queue via WM_NULL barrier so any
+                # self-activation triggered by PostMessage is caught by focus_guard.enforce().
+                try:
+                    res_out = ctypes.c_size_t(0)
+                    user32.SendMessageTimeoutW(hwnd_i, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 60, ctypes.byref(res_out))
+                except Exception:
+                    pass
+                no_raise = focus_guard.enforce(hwnd_i, snap, pid=pid)
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
             result: dict[str, Any] = dict(outcome or {"ok": False, "error": "No action executed"})
             result.update(
@@ -903,10 +1212,29 @@ def execute_action(
                 intent=intent,
                 no_raise=no_raise,
                 native_guard=cbt_guard.to_dict(),
+                dpi=get_window_dpi_scale(hwnd_i),
                 elapsed_ms=elapsed_ms,
             )
             if grounding_meta:
                 result["grounding"] = grounding_meta
+
+            if (capture_after or verify_change) and result.get("ok") and act not in ("read_text", "park", "unpark"):
+                time.sleep(0.03)
+                shot = capture_window_offscreen(hwnd_i, include_image=False, publish_preview=True)
+                result["capture"] = {
+                    k: shot.get(k)
+                    for k in ("ok", "frame_id", "diff_pct", "changed", "non_black_ratio", "black_frame_detected")
+                }
+                if verify_change:
+                    from computer_mcp.backends import causality
+
+                    sig = f"bg:{hwnd_i}:{act}:{name or mark_id or f'{x},{y}'}"
+                    loop_info = causality.tracker().record(sig, changed=shot.get("changed"))
+                    result["visual_changed"] = shot.get("changed")
+                    result.update(loop_info)
+                    if shot.get("changed") is True:
+                        result["verified"] = True
+                        result["verification"] = "verified_success"
 
             try:
                 from computer_mcp import live_preview
@@ -924,12 +1252,6 @@ def execute_action(
             except Exception:
                 pass
 
-            if capture_after and result.get("ok"):
-                shot = capture_window_offscreen(hwnd_i, include_image=False, publish_preview=True)
-                result["capture"] = {
-                    k: shot.get(k)
-                    for k in ("ok", "frame_id", "diff_pct", "changed", "non_black_ratio")
-                }
             return result
     except locks.WindowLockError as exc:
         return {"ok": False, "code": "window_locked", "error": str(exc)}

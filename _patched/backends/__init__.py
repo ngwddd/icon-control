@@ -106,7 +106,7 @@ def resolve_backend(requested: str | None = None, *, has_seat: bool = False) -> 
 def capabilities_matrix() -> dict[str, Any]:
     """Return machine-readable status of all four execution tiers."""
     from computer_mcp.backends import remote_seat, seat_orchestrator, virtual_desktop_bg
-    from computer_mcp import grounding, live_preview, locks
+    from computer_mcp import grounding, live_preview, locks, tool_registry
 
     edition = windows_edition_info()
     is_win = sys.platform == "win32"
@@ -115,6 +115,8 @@ def capabilities_matrix() -> dict[str, Any]:
     return {
         "configured_backend": configured_backend(),
         "transparent_background": transparent_background_active(),
+        "tool_profile": tool_registry.active_profile(),
+        "enabled_tools": len(tool_registry.all_tools()),
         "os": edition,
         "grounding": grounding.grounder_status(),
         "seat_drivers": seat_orchestrator.drivers_status(),

@@ -558,6 +558,9 @@ def execute(
     text: str | None = None,
     text_contains: str | None = None,
     key: str | None = None,
+    files: list[str] | None = None,
+    download_dir: str | None = None,
+    verify_change: bool = False,
     reason: str | None = None,
     browser: str = "auto",
     profile: str = "default",
@@ -572,7 +575,7 @@ def execute(
     """Execute a focus-safe background CDP action against Chrome/Edge/Electron."""
     started = time.perf_counter()
     act = str(action or "").strip().lower()
-    if act not in ("targets", "version", "discover", "query", "snapshot", "capture", "handoff"):
+    if act not in ("targets", "version", "discover", "query", "snapshot", "capture", "handoff", "downloads"):
         try:
             from computer_mcp import live_preview
 
@@ -658,6 +661,19 @@ def execute(
     try:
         with CDPClient(str(target["ws_url"]), timeout=timeout) as client:
             cursor_hint: dict[str, Any] | None = None
+            dom_before: str | None = None
+            if verify_change and act in ("click", "type", "key_press", "scroll", "upload_file"):
+                try:
+                    sig_js = (
+                        "(() => JSON.stringify([document.title, location.href, "
+                        "(document.body && document.body.innerText || '').length, "
+                        "(document.activeElement && document.activeElement.tagName) || '']))()"
+                    )
+                    dom_before = str(
+                        (client.call("Runtime.evaluate", {"expression": sig_js, "returnByValue": True}).get("result") or {}).get("value") or ""
+                    )
+                except Exception:
+                    dom_before = None
             result: dict[str, Any]
             if act == "navigate":
                 if not url:
@@ -804,6 +820,78 @@ def execute(
                         "selector": selector,
                         "text_contains": text_contains,
                     }
+            elif act == "upload_file":
+                file_list = [os.path.abspath(str(p)) for p in (files or []) if str(p).strip()]
+                if not file_list:
+                    return {"ok": False, "code": "invalid_argument", "error": "upload_file requires non-empty files list"}
+                missing = [p for p in file_list if not os.path.isfile(p)]
+                if missing:
+                    return {"ok": False, "code": "no_target", "error": f"Upload file(s) not found: {missing}"}
+                sel = str(selector or "input[type='file']")
+                # Resolve the <input type="file"> element across light DOM, Shadow DOM, and same-origin iframes
+                # as a CDP RemoteObject, then convert to backendNodeId and call DOM.setFileInputFiles
+                # so NO OS file picker dialog ever opens or steals focus!
+                find_js = (
+                    f"(() => {{ {_DEEP_DOM_JS} const hit = __icFindDeep({json.dumps(sel)}); "
+                    "return hit ? hit.el : null; })()"
+                )
+                eval_res = client.call("Runtime.evaluate", {"expression": find_js, "returnByValue": False})
+                obj_id = (eval_res.get("result") or {}).get("objectId")
+                if not obj_id:
+                    return {"ok": False, "code": "no_target", "error": f"File input selector {sel!r} not found"}
+                client.call("DOM.enable", {})
+                described = client.call("DOM.describeNode", {"objectId": obj_id})
+                backend_node_id = (described.get("node") or {}).get("backendNodeId")
+                if not backend_node_id:
+                    return {"ok": False, "code": "background_unavailable", "error": "Could not resolve backendNodeId for file input"}
+                client.call("DOM.setFileInputFiles", {"files": file_list, "backendNodeId": int(backend_node_id)})
+                # Read back input.files.length to verify files attached silently
+                count_js = (
+                    f"(() => {{ {_DEEP_DOM_JS} const hit = __icFindDeep({json.dumps(sel)}); "
+                    "return hit && hit.el && hit.el.files ? Array.from(hit.el.files).map(f => f.name) : []; })()"
+                )
+                attached = (client.call("Runtime.evaluate", {"expression": count_js, "returnByValue": True}).get("result") or {}).get("value") or []
+                result = {
+                    "ok": len(attached) == len(file_list),
+                    "success": len(attached) == len(file_list),
+                    "verified": len(attached) == len(file_list),
+                    "verification": "verified_success" if len(attached) == len(file_list) else "executed_unverified",
+                    "selector": sel,
+                    "files": file_list,
+                    "attached_names": attached,
+                }
+            elif act == "downloads":
+                dl_path = Path(download_dir) if download_dir else (security.data_home() / "downloads")
+                dl_path.mkdir(parents=True, exist_ok=True)
+                configured = False
+                try:
+                    client.call(
+                        "Browser.setDownloadBehavior",
+                        {"behavior": "allow", "downloadPath": str(dl_path.resolve()), "eventsEnabled": True},
+                    )
+                    configured = True
+                except Exception:
+                    try:
+                        client.call(
+                            "Page.setDownloadBehavior",
+                            {"behavior": "allow", "downloadPath": str(dl_path.resolve())},
+                        )
+                        configured = True
+                    except Exception:
+                        configured = False
+                items = []
+                for p in sorted(dl_path.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+                    if p.is_file():
+                        st = p.stat()
+                        items.append({"name": p.name, "path": str(p.resolve()), "size_bytes": st.st_size, "mtime": round(st.st_mtime, 2)})
+                result = {
+                    "ok": True,
+                    "success": True,
+                    "download_dir": str(dl_path.resolve()),
+                    "behavior_configured": configured,
+                    "count": len(items),
+                    "files": items[:50],
+                }
             elif act == "capture":
                 out_fmt = "png" if str(fmt).lower() == "png" else "jpeg"
                 params: dict[str, Any] = {"format": out_fmt}
@@ -847,6 +935,29 @@ def execute(
                 intent=intent,
                 elapsed_ms=elapsed_ms,
             )
+            if verify_change and dom_before is not None and result.get("ok"):
+                try:
+                    time.sleep(0.05)
+                    sig_js = (
+                        "(() => JSON.stringify([document.title, location.href, "
+                        "(document.body && document.body.innerText || '').length, "
+                        "(document.activeElement && document.activeElement.tagName) || '']))()"
+                    )
+                    dom_after = str(
+                        (client.call("Runtime.evaluate", {"expression": sig_js, "returnByValue": True}).get("result") or {}).get("value") or ""
+                    )
+                    dom_changed = dom_after != dom_before
+                    from computer_mcp.backends import causality
+
+                    sig_key = f"cdp:{target.get('id')}:{act}:{ref or selector or f'{x},{y}'}"
+                    loop_info = causality.tracker().record(sig_key, changed=dom_changed)
+                    result["dom_changed"] = dom_changed
+                    result.update(loop_info)
+                    if dom_changed:
+                        result["verified"] = True
+                        result["verification"] = "verified_success"
+                except Exception:
+                    pass
             try:
                 from computer_mcp import live_preview
 

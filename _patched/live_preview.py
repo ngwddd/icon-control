@@ -23,7 +23,7 @@ from typing import Any
 
 _HTML = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Icon Control v1.5.2 · Background Control Center</title>
+<title>Icon Control v1.5.3 · Background Control Center</title>
 <style>
   html { color-scheme: dark; background: #0f172a; color: #f1f5f9; font-family: system-ui, sans-serif; }
   body { margin: 0; }
@@ -62,7 +62,7 @@ _HTML = """<!doctype html><html lang="en"><meta charset="utf-8">
 </style>
 <header>
   <div class="left">
-    <strong>Icon Control v1.5.2</strong>
+    <strong>Icon Control v1.5.3</strong>
     <span id="backend" class="badge">idle</span>
     <span id="pauseBadge" class="badge paused" hidden>PAUSED</span>
     <span id="stopBadge" class="badge stopped" hidden>E-STOP</span>
