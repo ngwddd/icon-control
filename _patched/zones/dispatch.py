@@ -1469,6 +1469,9 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             x=arguments.get("x"),
             y=arguments.get("y"),
             frame_id=arguments.get("frame_id"),
+            mark_id=arguments.get("mark_id"),
+            visual_query=arguments.get("visual_query"),
+            grounder_provider=arguments.get("grounder_provider"),
             name=arguments.get("name"),
             text=arguments.get("text"),
             key=arguments.get("key"),
@@ -1480,13 +1483,20 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             command=arguments.get("command"),
             cwd=arguments.get("cwd"),
             minimized=bool(arguments.get("minimized", True)),
+            office_app=str(arguments.get("office_app", "excel")),
+            sheet=arguments.get("sheet"),
+            cell_range=str(arguments.get("cell_range", "A1:J20")),
+            values=arguments.get("values"),
+            paragraph_index=arguments.get("paragraph_index"),
+            file_path=arguments.get("file_path"),
+            save=bool(arguments.get("save", False)),
             intent=str(arguments.get("intent", "")),
             capture_after=bool(arguments.get("capture_after", False)),
         )
         screenshot_data = {"error": "intentionally skipped"}
 
     elif name == "seat_call":
-        from computer_mcp.backends import remote_seat as _rs
+        from computer_mcp.backends import remote_seat as _rs, seat_orchestrator as _so
         act = str(arguments.get("action", "status")).strip().lower()
         mgr = _rs.manager()
         if act == "connect":
@@ -1496,10 +1506,33 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
                 kind=str(arguments.get("kind", "vm")),
                 label=str(arguments.get("label", "default")),
                 verify=bool(arguments.get("verify", True)),
+                save=bool(arguments.get("save", False)),
                 timeout=float(arguments.get("timeout", 5.0)),
             )
         elif act == "disconnect":
             result = mgr.disconnect()
+        elif act == "save":
+            result = _so.save_seat(
+                label=str(arguments.get("label", "")),
+                url=str(arguments.get("url", "")),
+                token=str(arguments.get("token", "")),
+                kind=str(arguments.get("kind", "vm")),
+            )
+        elif act == "list":
+            result = {"ok": True, "success": True, "seats": _so.list_saved_seats()}
+        elif act == "remove":
+            result = _so.remove_saved_seat(str(arguments.get("label", "")))
+        elif act == "drivers":
+            result = {"ok": True, "success": True, **_so.drivers_status()}
+        elif act == "auto_up":
+            result = _so.seat_up(
+                driver=str(arguments.get("driver", "auto")),
+                port=arguments.get("port"),
+                distro=arguments.get("distro"),
+                image=str(arguments.get("image") or "icon-control-seat:1.5.2"),
+            )
+        elif act == "auto_down":
+            result = _so.seat_down()
         elif act == "call":
             tool_name = str(arguments.get("tool", "")).strip()
             if not tool_name:
@@ -1511,7 +1544,7 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
                     timeout=float(arguments.get("timeout", 30.0)),
                 )
         else:
-            result = {"ok": True, "success": True, "seat": mgr.status()}
+            result = {"ok": True, "success": True, "seat": mgr.status(), "drivers": _so.drivers_status()}
         screenshot_data = {"error": "intentionally skipped"}
 
     elif name == "cdp_act":
@@ -1531,6 +1564,7 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             title_contains=arguments.get("title_contains"),
             url=arguments.get("url"),
             selector=arguments.get("selector"),
+            ref=arguments.get("ref"),
             expression=arguments.get("expression"),
             x=arguments.get("x"),
             y=arguments.get("y"),
@@ -1539,6 +1573,7 @@ def _dispatch_impl(name: str, arguments: dict, *, computer_state, mouse_controll
             text=arguments.get("text"),
             text_contains=arguments.get("text_contains"),
             key=arguments.get("key"),
+            reason=arguments.get("reason"),
             fmt=str(arguments.get("format", "jpeg")),
             quality=int(arguments.get("quality", 80)),
             include_image=include_img,

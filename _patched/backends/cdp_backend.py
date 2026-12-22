@@ -33,7 +33,76 @@ from computer_mcp import security
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _LAUNCHED_PROFILES: dict[str, dict[str, Any]] = {}
+_CDP_SNAPSHOTS: dict[str, dict[str, Any]] = {}
 _DEFAULT_DISCOVER_PORTS = tuple(range(9222, 9233))
+
+# Deep DOM traversal helper: recursively pierces open Shadow DOM & same-origin iframes
+# while accumulating viewport coordinate offsets so click coordinates are always exact.
+_DEEP_DOM_JS = r"""
+function __icCollectDeep(sel, limit) {
+  const out = [];
+  function walk(root, ox, oy) {
+    if (!root || out.length >= limit) return;
+    let nodes = [];
+    try { nodes = Array.from(root.querySelectorAll(sel)); } catch (_) {}
+    for (const el of nodes) {
+      if (out.length >= limit) break;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      out.push({
+        el,
+        tag: (el.tagName || '').toLowerCase(),
+        role: el.getAttribute('role') || '',
+        text: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().slice(0, 120),
+        value: typeof el.value === 'string' ? el.value.slice(0, 120) : null,
+        x: Math.round(ox + r.left + r.width / 2),
+        y: Math.round(oy + r.top + r.height / 2),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        in_shadow: Boolean(root && root.nodeType === 11),
+        in_iframe: ox !== 0 || oy !== 0,
+      });
+    }
+    let all = [];
+    try { all = Array.from(root.querySelectorAll('*')); } catch (_) {}
+    for (const el of all) {
+      if (out.length >= limit) break;
+      if (el.shadowRoot) walk(el.shadowRoot, ox, oy);
+      if (el.tagName === 'IFRAME') {
+        try {
+          if (el.contentDocument) {
+            const ir = el.getBoundingClientRect();
+            walk(el.contentDocument, ox + ir.left, oy + ir.top);
+          }
+        } catch (_) {}
+      }
+    }
+  }
+  walk(document, 0, 0);
+  return out;
+}
+function __icFindDeep(sel) {
+  const hits = __icCollectDeep(sel, 1);
+  return hits.length ? hits[0] : null;
+}
+function __icTextDeep(needle) {
+  function walk(root) {
+    if (!root) return false;
+    const txt = (root.body ? root.body.innerText : root.textContent) || '';
+    if (txt.includes(needle)) return true;
+    let all = [];
+    try { all = Array.from(root.querySelectorAll('*')); } catch (_) {}
+    for (const el of all) {
+      if (el.shadowRoot && walk(el.shadowRoot)) return true;
+      if (el.tagName === 'IFRAME') {
+        try { if (el.contentDocument && walk(el.contentDocument)) return true; } catch (_) {}
+      }
+    }
+    return false;
+  }
+  return walk(document);
+}
+"""
 
 
 def _ensure_loopback(host: str) -> str:
@@ -480,6 +549,7 @@ def execute(
     title_contains: str | None = None,
     url: str | None = None,
     selector: str | None = None,
+    ref: str | None = None,
     expression: str | None = None,
     x: float | None = None,
     y: float | None = None,
@@ -488,6 +558,7 @@ def execute(
     text: str | None = None,
     text_contains: str | None = None,
     key: str | None = None,
+    reason: str | None = None,
     browser: str = "auto",
     profile: str = "default",
     headless: bool = False,
@@ -501,7 +572,7 @@ def execute(
     """Execute a focus-safe background CDP action against Chrome/Edge/Electron."""
     started = time.perf_counter()
     act = str(action or "").strip().lower()
-    if act not in ("targets", "version", "discover", "query", "capture"):
+    if act not in ("targets", "version", "discover", "query", "snapshot", "capture", "handoff"):
         try:
             from computer_mcp import live_preview
 
@@ -550,6 +621,28 @@ def execute(
         except Exception as exc:
             return {"ok": False, "code": "background_unavailable", "error": f"CDP close_tab failed: {exc}"}
 
+    if act == "handoff":
+        handoff_reason = str(reason or intent or "Human action required (login / CAPTCHA)")
+        try:
+            from computer_mcp import live_preview
+
+            info = live_preview.request_handoff(
+                reason=handoff_reason,
+                backend="cdp_browser",
+                url=url or "",
+            )
+            return {
+                "ok": True,
+                "success": True,
+                "backend": "cdp_browser",
+                "action": "cdp_handoff",
+                "paused": True,
+                "handoff": info,
+                "hint": "User can complete login/CAPTCHA in the persistent profile browser, then click Resume in Live Preview console.",
+            }
+        except Exception as exc:
+            return {"ok": False, "error": f"Handoff failed: {exc}"}
+
     target, err = _resolve_target_ws(
         host=host,
         port=port,
@@ -583,50 +676,83 @@ def execute(
                 val = (res.get("result") or {}).get("value")
                 result = {"ok": True, "success": True, "value": val}
             elif act == "query":
-                sel = str(selector or "button, a, input, textarea, [role='button']")
+                sel = str(selector or "button, a, input, textarea, select, [role='button']")
                 js = (
-                    f"(() => Array.from(document.querySelectorAll({json.dumps(sel)})).slice(0, 40).map((el, i) => {{"
-                    "const r = el.getBoundingClientRect();"
-                    "return {index: i, tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 120), "
-                    "x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height)};"
-                    "}))()"
+                    f"(() => {{ {_DEEP_DOM_JS} "
+                    f"return __icCollectDeep({json.dumps(sel)}, 50).map((it, i) => ({{index: i, tag: it.tag, role: it.role, "
+                    "text: it.text, value: it.value, x: it.x, y: it.y, w: it.w, h: it.h, in_shadow: it.in_shadow, in_iframe: it.in_iframe})); })()"
                 )
                 res = client.call("Runtime.evaluate", {"expression": js, "returnByValue": True})
                 items = (res.get("result") or {}).get("value") or []
                 result = {"ok": True, "success": True, "selector": sel, "count": len(items), "elements": items}
+            elif act == "snapshot":
+                sel = str(selector or "a, button, input, textarea, select, [role='button'], [role='link'], [role='textbox'], [contenteditable='true']")
+                js = (
+                    f"(() => {{ {_DEEP_DOM_JS} "
+                    f"return __icCollectDeep({json.dumps(sel)}, 80).map((it, i) => ({{ref: 'e' + (i + 1), tag: it.tag, role: it.role, "
+                    "name: it.text, value: it.value, x: it.x, y: it.y, w: it.w, h: it.h, in_shadow: it.in_shadow, in_iframe: it.in_iframe})); })()"
+                )
+                res = client.call("Runtime.evaluate", {"expression": js, "returnByValue": True})
+                items = (res.get("result") or {}).get("value") or []
+                snap_key = str(target.get("ws_url") or "")
+                _CDP_SNAPSHOTS[snap_key] = {
+                    "ts": time.time(),
+                    "refs": {it["ref"]: it for it in items if isinstance(it, dict) and "ref" in it},
+                }
+                result = {"ok": True, "success": True, "count": len(items), "elements": items}
             elif act == "click":
                 cx, cy = x, y
-                if selector:
+                used_ref = None
+                if ref:
+                    snap = _CDP_SNAPSHOTS.get(str(target.get("ws_url") or ""))
+                    hit = (snap or {}).get("refs", {}).get(str(ref))
+                    if not hit:
+                        return {"ok": False, "code": "stale_element", "error": f"CDP ref {ref!r} not found; call cdp_act(action='snapshot')"}
+                    cx, cy = float(hit["x"]), float(hit["y"])
+                    used_ref = str(ref)
+                elif selector:
                     js = (
-                        f"(() => {{ const el = document.querySelector({json.dumps(str(selector))});"
-                        "if (!el) return null; el.scrollIntoView({block:'center', inline:'center'});"
-                        "const r = el.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()"
+                        f"(() => {{ {_DEEP_DOM_JS} const hit = __icFindDeep({json.dumps(str(selector))}); "
+                        "if (!hit) return null; try { hit.el.scrollIntoView({block:'center', inline:'center'}); } catch(_) {} "
+                        "const fresh = __icFindDeep(" + json.dumps(str(selector)) + ") || hit; "
+                        "return {x: fresh.x, y: fresh.y, in_shadow: fresh.in_shadow, in_iframe: fresh.in_iframe}; })()"
                     )
                     pos = (client.call("Runtime.evaluate", {"expression": js, "returnByValue": True}).get("result") or {}).get("value")
                     if not pos:
-                        return {"ok": False, "code": "no_target", "error": f"Selector {selector!r} not found"}
+                        return {"ok": False, "code": "no_target", "error": f"Selector {selector!r} not found (including Shadow DOM & iframes)"}
                     cx, cy = float(pos["x"]), float(pos["y"])
                 if cx is None or cy is None:
-                    return {"ok": False, "code": "invalid_argument", "error": "click requires selector or x/y"}
+                    return {"ok": False, "code": "invalid_argument", "error": "click requires ref, selector, or x/y"}
                 client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": float(cx), "y": float(cy)})
                 client.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": float(cx), "y": float(cy), "button": "left", "clickCount": 1})
                 client.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": float(cx), "y": float(cy), "button": "left", "clickCount": 1})
                 cursor_hint = {"x": int(round(cx)), "y": int(round(cy)), "kind": "click"}
-                result = {"ok": True, "success": True, "pos": [float(cx), float(cy)], "selector": selector}
+                result = {"ok": True, "success": True, "pos": [float(cx), float(cy)], "selector": selector, "ref": used_ref}
             elif act == "type":
                 if text is None:
                     return {"ok": False, "code": "invalid_argument", "error": "type requires text"}
-                if selector:
+                used_ref = None
+                if ref:
+                    snap = _CDP_SNAPSHOTS.get(str(target.get("ws_url") or ""))
+                    hit = (snap or {}).get("refs", {}).get(str(ref))
+                    if not hit:
+                        return {"ok": False, "code": "stale_element", "error": f"CDP ref {ref!r} not found; call cdp_act(action='snapshot')"}
+                    fx, fy = float(hit["x"]), float(hit["y"])
+                    client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": fx, "y": fy})
+                    client.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": fx, "y": fy, "button": "left", "clickCount": 1})
+                    client.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": fx, "y": fy, "button": "left", "clickCount": 1})
+                    used_ref = str(ref)
+                elif selector:
                     js = (
-                        f"(() => {{ const el = document.querySelector({json.dumps(str(selector))});"
-                        "if (!el) return false; el.focus(); return true; })()"
+                        f"(() => {{ {_DEEP_DOM_JS} const hit = __icFindDeep({json.dumps(str(selector))}); "
+                        "if (!hit) return false; try { hit.el.focus(); } catch(_) {} return true; })()"
                     )
                     focused = (client.call("Runtime.evaluate", {"expression": js, "returnByValue": True}).get("result") or {}).get("value")
                     if not focused:
-                        return {"ok": False, "code": "no_target", "error": f"Selector {selector!r} not found"}
+                        return {"ok": False, "code": "no_target", "error": f"Selector {selector!r} not found (including Shadow DOM & iframes)"}
                 client.call("Input.insertText", {"text": str(text)})
                 cursor_hint = {"kind": "type", "text_len": len(str(text))}
-                result = {"ok": True, "success": True, "chars": len(str(text)), "selector": selector}
+                result = {"ok": True, "success": True, "chars": len(str(text)), "selector": selector, "ref": used_ref}
             elif act == "key_press":
                 if not key:
                     return {"ok": False, "code": "invalid_argument", "error": "key_press requires key"}
@@ -652,9 +778,9 @@ def execute(
                 matched = False
                 while time.perf_counter() < deadline:
                     if selector:
-                        js = f"(() => Boolean(document.querySelector({json.dumps(str(selector))})))()"
+                        js = f"(() => {{ {_DEEP_DOM_JS} return Boolean(__icFindDeep({json.dumps(str(selector))})); }})()"
                     else:
-                        js = f"(() => (document.body && document.body.innerText || '').includes({json.dumps(str(text_contains))}))()"
+                        js = f"(() => {{ {_DEEP_DOM_JS} return __icTextDeep({json.dumps(str(text_contains))}); }})()"
                     val = (client.call("Runtime.evaluate", {"expression": js, "returnByValue": True}).get("result") or {}).get("value")
                     if val:
                         matched = True

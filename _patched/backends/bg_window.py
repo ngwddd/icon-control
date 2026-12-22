@@ -613,6 +613,9 @@ def execute_action(
     x: float | None = None,
     y: float | None = None,
     frame_id: str | None = None,
+    mark_id: int | None = None,
+    visual_query: str | None = None,
+    grounder_provider: str | None = None,
     name: str | None = None,
     text: str | None = None,
     key: str | None = None,
@@ -624,6 +627,13 @@ def execute_action(
     command: str | list[str] | None = None,
     cwd: str | None = None,
     minimized: bool = True,
+    office_app: str = "excel",
+    sheet: str | None = None,
+    cell_range: str = "A1:J20",
+    values: Any = None,
+    paragraph_index: int | None = None,
+    file_path: str | None = None,
+    save: bool = False,
     intent: str = "",
     capture_after: bool = False,
     lock_timeout: float = 5.0,
@@ -649,6 +659,24 @@ def execute_action(
         if not command:
             return {"ok": False, "code": "invalid_argument", "error": "launch requires command"}
         return focus_guard.launch_background(command, cwd=cwd, minimized=minimized)
+    if act in ("office_read", "office_write"):
+        from computer_mcp.backends import app_channels
+
+        res = app_channels.execute_office(
+            "read" if act == "office_read" else "write",
+            app=office_app,
+            sheet=sheet,
+            cell_range=cell_range,
+            values=values,
+            text=text,
+            paragraph_index=paragraph_index,
+            replace=replace,
+            file_path=file_path,
+            save=save,
+        )
+        res.setdefault("action", f"bg_{act}")
+        res.setdefault("intent", intent)
+        return res
 
     if not IS_WINDOWS or user32 is None:
         return {"ok": False, "code": "background_unavailable", "error": "bg_window requires Windows"}
@@ -679,9 +707,57 @@ def execute_action(
 
             outcome: dict[str, Any] | None = None
             cursor_hint: dict[str, Any] | None = None
+            grounding_meta: dict[str, Any] | None = None
+
+            # v1.5.2: Resolve Set-of-Mark `mark_id` or external `visual_query` to client coordinates
+            if mark_id is not None:
+                from computer_mcp import grounding
+
+                mark = grounding.resolve_mark(frame_id, int(mark_id))
+                if not mark:
+                    outcome = {
+                        "ok": False,
+                        "code": "stale_element",
+                        "error": f"SoM mark_id={mark_id} not found for frame_id={frame_id!r}; call bg_look(mode='som') again",
+                    }
+                else:
+                    x, y = float(mark["client_center"][0]), float(mark["client_center"][1])
+                    frame_id = None
+                    grounding_meta = {"method": "som_mark", "mark_id": int(mark_id), "label": mark.get("label", "")}
+            elif visual_query and x is None and y is None:
+                from computer_mcp import grounding
+
+                shot = capture_window_offscreen(hwnd_i, scale=1.0, fmt="jpeg", include_image=True, publish_preview=False)
+                if not shot.get("ok"):
+                    outcome = shot
+                else:
+                    raw_img = base64.b64decode(shot["image_base64"])
+                    sz = shot["image_size"]
+                    located = grounding.locate_visual(
+                        raw_img,
+                        str(visual_query),
+                        width=int(sz["w"]),
+                        height=int(sz["h"]),
+                        mime=shot.get("mime_type", "image/jpeg"),
+                        provider=grounder_provider,
+                    )
+                    if not located.get("ok"):
+                        outcome = located
+                    else:
+                        wrect = shot["window_rect"]
+                        spt = wt.POINT(int(wrect["x"]) + int(located["x"]), int(wrect["y"]) + int(located["y"]))
+                        user32.ScreenToClient(hwnd_i, ctypes.byref(spt))
+                        x, y = float(spt.x), float(spt.y)
+                        frame_id = None
+                        grounding_meta = {
+                            "method": "visual_grounder",
+                            "provider": located.get("provider"),
+                            "confidence": located.get("confidence"),
+                            "query": str(visual_query),
+                        }
 
             # Tier 1: UIA focus-safe semantic patterns when control name is given
-            if name and act in ("invoke", "set_value", "toggle", "select", "click", "type"):
+            if outcome is None and name and act in ("invoke", "set_value", "toggle", "select", "click", "type"):
                 outcome = _try_uia_action(
                     hwnd_i,
                     act,
@@ -829,6 +905,8 @@ def execute_action(
                 native_guard=cbt_guard.to_dict(),
                 elapsed_ms=elapsed_ms,
             )
+            if grounding_meta:
+                result["grounding"] = grounding_meta
 
             try:
                 from computer_mcp import live_preview
@@ -876,8 +954,43 @@ def look_window(
     title = _window_title(hwnd_i)
     cls = _class_name(hwnd_i)
     controls: list[dict[str, Any]] = []
+    was_iconic = bool(user32.IsIconic(hwnd_i))
+    if was_iconic:
+        user32.ShowWindow(hwnd_i, focus_guard.SW_SHOWNOACTIVATE)
+        time.sleep(0.03)
 
-    if chosen_mode in ("auto", "uia"):
+    try:
+        return _look_window_body(
+            hwnd_i,
+            chosen_mode=chosen_mode,
+            title=title,
+            cls=cls,
+            max_nodes=max_nodes,
+            include_image=include_image,
+            started=started,
+        )
+    finally:
+        if was_iconic:
+            try:
+                if not user32.IsIconic(hwnd_i):
+                    user32.ShowWindow(hwnd_i, focus_guard.SW_MINIMIZE)
+            except Exception:
+                pass
+
+
+def _look_window_body(
+    hwnd_i: int,
+    *,
+    chosen_mode: str,
+    title: str,
+    cls: str,
+    max_nodes: int,
+    include_image: bool,
+    started: float,
+) -> dict[str, Any]:
+    controls: list[dict[str, Any]] = []
+
+    if chosen_mode in ("auto", "uia", "som"):
         try:
             import uiautomation as auto
 
@@ -944,7 +1057,7 @@ def look_window(
         }
 
     ocr_lines: list[dict[str, Any]] = []
-    if chosen_mode in ("auto", "ocr"):
+    if chosen_mode in ("auto", "ocr", "som"):
         try:
             from computer_mcp import ocr_ext
 
@@ -968,6 +1081,60 @@ def look_window(
             "controls": controls[:20],
             "ocr_count": len(ocr_lines),
             "ocr_lines": ocr_lines[:40],
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+
+    if chosen_mode == "som":
+        from computer_mcp import grounding
+
+        raw_shot = capture_window_offscreen(hwnd_i, scale=1.0, fmt="png", include_image=True, publish_preview=False)
+        if not raw_shot.get("ok"):
+            return raw_shot
+        raw_img = Image.open(BytesIO(base64.b64decode(raw_shot["image_base64"])))
+        wrect = raw_shot["window_rect"]
+        origin_pt = wt.POINT(0, 0)
+        user32.ClientToScreen(hwnd_i, ctypes.byref(origin_pt))
+        som = grounding.build_som(
+            raw_img,
+            frame_id=raw_shot["frame_id"],
+            window_rect=(wrect["x"], wrect["y"], wrect["w"], wrect["h"]),
+            client_origin=(int(origin_pt.x), int(origin_pt.y)),
+            uia_controls=controls,
+            ocr_lines=ocr_lines,
+            max_marks=min(64, max(8, int(max_nodes))),
+            scale=0.75,
+        )
+        try:
+            from computer_mcp import live_preview
+
+            live_preview.publish_frame(
+                som["image_bytes"],
+                mime=som["mime_type"],
+                backend="bg_window",
+                title=f"{title} [SoM {som['mark_count']}]",
+                hwnd=hwnd_i,
+                width=som["image_size"]["w"],
+                height=som["image_size"]["h"],
+            )
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "success": True,
+            "backend": "bg_window",
+            "action": "bg_look",
+            "strategy": "som",
+            "hwnd": hwnd_i,
+            "title": title,
+            "class_name": cls,
+            "frame_id": som["frame_id"],
+            "mark_count": som["mark_count"],
+            "marks": som["marks"],
+            "image_base64": som["image_base64"],
+            "mime_type": som["mime_type"],
+            "format": som["format"],
+            "image_size": som["image_size"],
+            "size_bytes": som["size_bytes"],
             "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
         }
 
