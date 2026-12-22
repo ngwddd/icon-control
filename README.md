@@ -1,271 +1,394 @@
-# Icon Control
+<div align="center">
 
-Windows 桌面控制 MCP：支持**后台无焦点自主运行**与受约束前台桌面控制，让 AI 通过离屏截图、UI Automation、RichEdit TOM、CDP、持久化代码 Worker、隔离席位代理及 OCR/宏操作桌面与网页。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+  <img alt="Icon Control — Zero-Focus Background Computer Use for Windows" src="docs/assets/hero-dark.svg" width="100%">
+</picture>
 
-**v1.5.3 Stable** · **105 个 Windows 桌面与后台工具（支持 minimal / background / browser 精简档位）** · **13 个独立浏览器工具** · **MIT**
+<br/>
 
-> v1.5.3 聚焦通用 Computer Use 插件的实战极限打磨：**Tool Profiles 工具精简档位（最高省 85% 上下文 Token）**、**动作因果变化检测与死循环刹车**、**CDP 后台静默文件上传（不弹系统文件框）与下载管理**、**后台离屏停靠（`park`/`unpark`）+ 黑帧自救 + Per-Monitor DPI**、**1 ms 原生读全文与编辑消息**，以及 **`setup --with-skill` 一键技能注入、`doctor --fix` 与 `upgrade` 版本检查**。详情见 [v1.5.3 发布说明](docs/v1.5/RELEASE-v1.5.3.md)。
+<p>
+  <strong>English</strong> ·
+  <a href="#-简体中文"><strong>简体中文</strong></a> ·
+  <a href="README.zh-CN.md">中文独立页</a> ·
+  <a href="https://github.com/ngwddd/icon-control/releases/latest">Download v1.5.3</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/v1.5/APP-MATRIX.md">App Matrix</a>
+</p>
 
-[下载正式版](https://github.com/ngwddd/icon-control/releases/latest) · [更新日志](CHANGELOG.md) · [v1.5.3 发布说明](docs/v1.5/RELEASE-v1.5.3.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md) · [无授权模式说明](docs/v1.4/HEADLESS.md)
+<p>
+  <a href="https://github.com/ngwddd/icon-control/releases/latest"><img src="https://img.shields.io/badge/release-v1.5.3-0ea5e9?style=flat-square&logo=github" alt="Release v1.5.3"></a>
+  <a href="https://github.com/ngwddd/icon-control/actions"><img src="https://img.shields.io/badge/CI%20Gate-16%20Checks%20Passing-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI Gate"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0284c7?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/python-3.12%2B-4f46e5?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/MCP%20Tools-105%20(Profiles%3A%208%2F12%2F25%2F105)-6366f1?style=flat-square" alt="105 Tools">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-334155?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/ngwddd/icon-control/stargazers"><img src="https://img.shields.io/github/stars/ngwddd/icon-control?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
+</p>
 
-## v1.5.3 更新（通用插件终极打磨版）
+</div>
 
-- **工具档位预设（`ICON_CONTROL_PROFILE`）**：新增 `minimal`（12 工具，省 ~85% schema Token）、`background`（25 工具）、`browser`（8 工具）和 `full`（105 工具），支持 `icon-control setup --profile minimal --with-skill`。
-- **动作因果检测与死循环刹车**：`bg_act` 与 `cdp_act` 新增 `verify_change=true`，动作前后自动比对画面或 DOM 签名，连续 3 次零变化时主动输出 `stuck_loop_warning` 引导模型切换策略。
-- **CDP 后台静默上传与下载管理**：`cdp_act` 新增 `upload_file`（走 `DOM.setFileInputFiles`，穿透 Shadow DOM/iframe 且完全不弹 Windows 文件对话框）与 `downloads`（受控下载目录配置与文件列举）。
-- **离屏停靠、黑帧自救、Per-Monitor DPI 与 1 ms 读全文**：`bg_act` 新增 `park`/`unpark`（无激活停靠离屏区保持 GPU 正常渲染）、`read_text`（TOM / `WM_GETTEXT` / UIA 极速读全文）和 `select_all`/`undo`/`clear`/`copy`/`paste`；`bg_capture` 增强黑帧刷新重试与每窗口 DPI 报告。
-- **即插即用生态体验**：`icon-control setup --with-skill` 自动为 Claude Code / Codex / Cursor / Antigravity 写入精简后台技能指南；新增 `doctor.py --fix` 一键修复僵尸锁与本地急停，以及 `icon-control upgrade` 版本与哈希检查。
+---
 
-## v1.5.2 更新（视觉定位大脑、现代 Web/办公穿透与零门槛控制中心）
+<a id="english"></a>
 
-- **离线 Set-of-Mark（SoM）+ 可插拔视觉定位大脑**：`bg_look(mode="som")` 自动融合 UIA + OCR + OpenCV 轮廓为后台窗口打数字标号，`bg_act` 新增 `mark_id` 与 `visual_query`（支持 OpenAI 兼容端点如 UI-TARS/Qwen-VL/Ollama 及 Google Gemini 原生视觉定位）。
-- **CDP v2 深度穿透与人机协作交接**：`cdp_act` 支持递归穿透开放 **Shadow DOM 与同源 iframe**、新增紧凑无障碍引用快照 `action="snapshot"`（`ref="e1"` 直接点击/输入）及人工登录/验证码交接 `action="handoff"`。
-- **Office 无焦点 COM 直达通道**：`bg_act(action="office_read"|"office_write")` 支持 Excel 工作表/单元格区域与 Word 文档段落零焦点、零鼠标读写。
-- **一键控制中心 & 客户端自动配置**：新增 `icon-control dashboard`（Live Preview v3：含急停/暂停、人工交接确认、一键后台浏览器、全客户端配置复制）与 `icon-control setup --client claude-desktop|claude-code|cursor|antigravity|codex`（自动备份、幂等写入、`--undo` 回滚）。
-- **一键隔离舱编排**：新增 `icon-control seat --seat-action up|down|status|list` 与 `seat_call(action="save"|"list"|"auto_up"|"auto_down"|"drivers")`，支持命名 VM 配置库（`seats.json`）、Docker 与 WSL2 自动探测编排。
+## Why Icon Control?
 
-## v1.5.1 更新（无缝体验与实战穿透版）
+Most desktop Computer-Use agents hijack your mouse, steal window focus, and force you to sit still while they click around.
 
-- **老工具透明后台路由**：本地模式（`ICON_CONTROL_POLICY=local` + `auto`/`bg_window`）下，`ui_click`、`ui_invoke`、`ui_set_text`、`type_verified` 和 `screenshot_window` 带目标 `hwnd` 调用时自动优先走 L1 无焦点后台通道，零鼠标移动、零焦点抢占。
-- **CDP 一键后台持久浏览器与网页原语补齐**：`cdp_act` 新增 `launch`（独立持久化 Profile 后台拉起 Chrome/Edge，登录态可复用）、`discover`（自动扫描本地调试端口）、`scroll`、`wait_for`、`new_tab` / `close_tab`。
-- **低成本后台观测（`bg_look`）与原生卫士加载器**：按 `精简 UIA 树 → WinRT OCR → 离屏截图` 自动挑最省 Token 的有效视图；自动检测并挂载可选 `native/focus_guard_x64.dll` 线程级 `WH_CBT` 卫士（未编译时优雅回退纯 Python No-Raise）。
-- **Live Preview v2 后台控制台**：顶部新增一键 **Pause / Resume** 暂停门禁（带 Bearer Token 校验，实时拦截 `bg_act`/`cdp_act`/`bg_worker`）与最近 30 条动作时间线。
-- **体检修复与应用矩阵实测**：修复 `doctor.py` 工具注册检查误报，并新增 `tools/bg_matrix_probe.py` 真机矩阵探针。
+**Icon Control is a background-first Computer Use MCP server for Windows 10/11 (Home & Pro).** It routes actions through **Win32 / UIA / RichEdit TOM**, **CDP v2 (Shadow DOM + iframe + silent file upload)**, **Office COM**, and **isolated seats** — so AI can read, click, type, upload files, and run multi-step workflows **behind the scenes with zero focus steal and 0px cursor drift**, while your foreground stays 100% yours.
 
-## v1.5.0 更新（后台自主运行正式版）
+### How It Compares
 
-- **L1 无焦点窗口引擎（`bg_capture` / `bg_act`）**：基于 `PrintWindow(PW_RENDERFULLCONTENT)` 离屏抓图 + **UIA Pattern → RichEdit TOM → Win32 客户区消息** 分级直达 + No-Raise 焦点复原 + 跨进程窗口锁，Windows 家庭版/专业版均开箱即用，不支持的表面诚实返回 `background_unavailable`。
-- **L2 零依赖 CDP 后台直连（`cdp_act`）+ 持久化执行 Worker（`bg_worker`）**：后台静默接管 Chrome/Edge/Electron 页面；支持 AST 安全沙箱内的单轮多步闭环执行，大幅减少模型往返。
-- **L3 隔离席位代理（`seat_call` / `icon-control seat-agent`）**：一键桥接 Docker/WSL2、无头 Windows VM 或 Pro 版独立子会话，附带 `tools/sandbox/` 模板与 `CreateDesktopW` 隐藏桌面承载。
-- **通用只读实时旁观器（`bg_preview`）**：仅监听 `127.0.0.1` + Bearer Token，实时展示任意后台画面、AI 虚拟光标与操作 `intent`。
-- **静态安全门禁与环境体检**：AST 测试强校验后台引擎零调用 `SetCursorPos`/`SendInput`/`SetForegroundWindow`；`doctor.py` 自动诊断本机 Windows 版本与 L1–L4 能力矩阵。
+| Capability | **Icon Control v1.5.3** | Traditional Foreground MCPs | Cloud Sandbox Computer Use |
+|---|:---:|:---:|:---:|
+| **Zero Focus Steal & 0px Cursor Drift** | ✅ Native L1–L3 background | ❌ Hijacks mouse & keyboard | ✅ Remote VM |
+| **Works Directly on Local Logged-in Apps & Files** | ✅ Native Windows apps, Chrome, Excel/Word | ✅ Local | ❌ Requires re-login & upload |
+| **Zero Cloud Sandbox Cost & Full Local Privacy** | ✅ 100% local execution | ✅ Local | ❌ Paid cloud sessions |
+| **Silent Web File Upload (No OS File Dialog)** | ✅ `DOM.setFileInputFiles` | ❌ Opens blocking OS dialog | ⚠️ Container-only |
+| **Shadow DOM & Same-Origin `iframe` Penetration** | ✅ Recursive deep CDP snapshot & refs | ❌ Blind / pixel-only | ⚠️ Pixel-only |
+| **Offline Set-of-Mark (SoM) + Pluggable VLM** | ✅ UIA + OCR + OpenCV + Gemini / OpenAI-VL | ❌ Rarely included | ✅ Cloud model locked |
+| **Causality Check & 3x Stuck-Loop Brake** | ✅ `verify_change` + `stuck_loop_warning` | ❌ Blind retries | ⚠️ Prompt-dependent |
+| **Token-Saving Tool Profiles** | ✅ `minimal` (12) saves ~85% schema tokens | ❌ Dumps all tools | — |
+| **Built-in Live Control Center & Human Handoff** | ✅ Loopback UI + Pause / E-Stop / Handoff | ❌ Terminal only | ⚠️ Provider web UI |
 
-独立浏览器继续支持控件引用、截图坐标和可选的实时旁观，见 [v1.4.6 发布说明](docs/v1.4/RELEASE-v1.4.6.md)。
+---
 
-## v1.4.5 更新
+## Key Capabilities
 
-- 发布 Tag、源码版本、运行包版本和构建来源必须一致；正式标签禁止预发布包。
-- 鼠标按钮使用严格枚举，非法值在发送输入前返回 invalid_argument。
+<table>
+<tr>
+<td width="50%" valign="top">
 
-- UIA/OCR/模板点击共用受约束执行路径，异常不重发无约束点击。
-- 默认 UIA 窗口先绑定再查找；OCR index 省略和显式 0 保持不同语义。
-- 模板消失等待超时返回 timeout/inconclusive，不报告 absent。
-- 新增兼容字段 outcome，区分已执行未验证、拒绝、失败、取消和已验证结果。
-- 提供本地客户端配置生成、可选安装哈希校验及同机任务基准框架。
+### 1. Zero-Focus Background Engine (`L1`)
+- Off-screen capture via `PrintWindow(PW_RENDERFULLCONTENT)` with **black-frame redraw rescue** and **Per-Monitor DPI** (`GetDpiForWindow`).
+- **`park` / `unpark`** docks windows off-screen without activation (`SW_SHOWMINNOACTIVE`), keeping GPU composition alive.
+- Zero-focus button activation via **`WM_COMMAND(BN_CLICKED)`** + `SendMessageTimeoutW(WM_NULL)` queue sync barrier.
+- **1 ms native `read_text`** (RichEdit TOM → `WM_GETTEXT` → UIA) plus `select_all`, `undo`, `clear`, `copy`, `paste`.
 
-本候选版只交付代码，未运行测试、构建或真机验收。下方正式版下载仍指向 Stable。
-RC 从候选分支源码构建，包版本为 1.4.5rc1。验证步骤见
-[验收交接](docs/v1.4/ACCEPTANCE-v1.4.5.md)，基准适配方式见
-[任务框架](tools/bench/scenarios/README.md)。
+</td>
+<td width="50%" valign="top">
 
-已安装版本的解释器可运行下列命令，输出可复制到客户端的 stdio JSON；不写授权或急停状态：
+### 2. CDP v2 Deep Web & Silent Upload (`L2`)
+- One-click persistent Chrome/Edge launch (`action="launch"`) that preserves logins across runs.
+- Recursive penetration of **open Shadow DOM & same-origin `iframe`** with compact accessibility refs (`snapshot` → `ref="e1"`).
+- **Silent `upload_file`** via `DOM.setFileInputFiles` — **never opens a Windows File Dialog**.
+- Controlled background **`downloads`** directory routing & listing, plus **`handoff`** for CAPTCHA / 2FA.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 3. Offline SoM + Pluggable Vision Brain
+- `bg_look(mode="som")` fuses **UIA + WinRT OCR + OpenCV contours** locally to draw numbered marks on background windows — zero API cost.
+- `bg_act(mark_id=7)` clicks exact marks directly, or pass `visual_query` to plug in **UI-TARS / Qwen-VL / Ollama (OpenAI-compatible)** or **Google Gemini** native grounding.
+
+</td>
+<td width="50%" valign="top">
+
+### 4. Tool Profiles & Causality Loop Brake
+- **105 tools locked at zero bloat**, trimmable via `ICON_CONTROL_PROFILE` (`minimal` 12 · `background` 25 · `browser` 8 · `full` 105) to cut schema token overhead by up to **85%**.
+- `verify_change=true` hashes before/after pixels or DOM state; **3 consecutive no-op actions** automatically trigger `stuck_loop_warning` so agents switch strategies instead of looping.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 5. Native Office COM & Persistent Workers
+- Zero-focus **`office_read` / `office_write`** talks straight to **Excel** ranges and **Word** paragraphs via COM without touching your mouse.
+- **`bg_worker`** runs multi-step read→decide→act loops inside an AST-guarded Python sandbox to slash LLM round-trips.
+- **`seat_call`** orchestrates Docker, WSL2, headless VMs, or hidden Windows desktops (`CreateDesktopW`) for multi-seat parallelism.
+
+</td>
+<td width="50%" valign="top">
+
+### 6. Plug-and-Play Ecosystem & Diagnostics
+- **`icon-control setup --profile background --with-skill`** configures Claude Desktop, Claude Code, Cursor, Antigravity, or OpenAI Codex in one command — with automatic backup, compact `SKILL.md` injection, and `--undo`.
+- **`python doctor.py --fix`** audits your Windows L1–L4 capability matrix and clears stale locks/E-Stop.
+- **`icon-control upgrade`** compares against GitHub Latest Release + `SHA256SUMS.txt`.
+
+</td>
+</tr>
+</table>
+
+---
+
+## Live Control Center v3
+
+Watch every background window in real time on `127.0.0.1` (Bearer-token authenticated) with an animated virtual AI cursor, **Pause / Resume**, **Emergency Stop**, **Human Handoff** approval banner, **EN / 中文** instant UI switcher, **Light / Dark** theme toggle, client MCP config generator, and a 30-step action timeline.
+
+<div align="center">
+  <img src="docs/assets/dashboard-preview.png" alt="Icon Control v1.5.3 Live Control Center" width="96%">
+</div>
+
+---
+
+## Four-Tier Architecture
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+  <img alt="Icon Control Four-Tier Background-First Architecture" src="docs/assets/architecture-dark.svg" width="100%">
+</picture>
+</div>
+
+---
+
+## 30-Second Quick Start
+
+> **Requirements:** Windows 10 / 11 x64 · Python 3.12+
+
+### 1. Install the latest stable release
 
 ```powershell
-icon-control config
-icon-control config --policy human
+pip install --upgrade https://github.com/ngwddd/icon-control/releases/download/v1.5.3/icon_control-1.5.3-py3-none-any.whl
 ```
 
-## v1.4.4 更新
-
-- **坐标越界有话说**：`click`/`double_click`/`drag` 在屏幕外的点会报出具体坐标和屏幕范围，并提示改用 `frame_id`。
-- **OCR 坐标带归属**：`find_text` 的每条命中带 `onscreen`，返回体带 `screen`（虚拟桌面矩形）；窗口挂到屏幕外时能立刻发现。
-- **`click_text` 返回候选**：`candidates` + `chosen_index` + `ratio`；排序加入 `slack`，标题不再压过按钮；屏幕外目标直接拒绝（`offscreen_target`）。
-- **新增 `focus_window`**：还原 → 置顶 → 抢前台 → **回读确认**，被前台锁挡住时告诉你下一步该做什么。
-- **`screenshot_window` 标注裁剪**：`clipped_by_screen` / `visible_rect` / `offscreen_px`。
-- **控制权拒绝保留原因**：`permission_denied` + 原始原因 + `hint`（先 `control_claim`）。
-
-## v1.4.3 更新
-
-- **查询更准更省**：`ui_find` 支持 `control_type` / `automation_id` / `enabled` 条件，边走边匹配，够数即停；返回 `visited` / `truncated` / `truncated_reason` 说明结果边界。
-- **跳过身份读取**：`ui_tree(with_ids=false)` 省掉每个控件一次 `AutomationId` 跨进程调用。
-- **局部模板重定位**：`match_template(previous=[x,y], radius=160)` 在上次位置附近找，返回 `moved_by`；分数不足或两处相似时**拒绝给坐标**。
-- **三态验证**：`execute_verified(expect={"kind":"absent"})` 只在"跑完且无读取错误"时报 `verified_absent`，被预算或深度截断时报 `executed_unverified`。
-
-## 主要能力
-
-| 类别 | 入口示例 | 用途 |
-|---|---|---|
-| 屏幕观察 | `screenshot`、`screen_state`、`wait_for_change` | 截图、判断画面变化 |
-| 鼠标键盘 | `click`、`mouse_move`、`scroll`、`type`、`key_press` | 定点操作、滚动、文字与快捷键 |
-| 原生控件 | `ui_tree`、`ui_find`、`ui_click`、`ui_invoke`、`ui_set_text` | 读取和操作 UIA 可访问控件 |
-| OCR 与视觉 | `ocr_read`、`find_text`、`click_text`、`match_template` | 自绘界面文字和模板定位 |
-| 组合执行 | `batch`、`run_script`、`macro_run`、`track` | 批处理、脚本和可复用流程 |
-| 验证 | `verify_flow`、`sample_stable`、`diff_baseline` | 文字、模板、文件及画面状态判断 |
-| 授权与控制 | `control_status`、`control_claim` | 查看实际调用者、控制权和拒绝原因 |
-| 记忆与数据 | `layout_mem`、`anchor_mem`、`dataset_status` | 保存定位资产和管理采集数据 |
-
-完整工具名称见 [工具清单](_patched/tool_manifest.json)，参数以当前连接的 MCP `tools/list` 为准。`guarded_click` 是宏步骤，不是额外的 MCP 工具。
-
-## 安装
-
-面向 Windows 10/11 x64，推荐使用标准 CPython 3.12，包含 Tk 与 `pythonw.exe`。项目声明 Python 3.12+；其他解释器和系统组合需自行确认兼容性。
-
-### 安装正式发布包
-
-先取得与发布版本对应的安装脚本及依赖约束，再下载 wheel：
+### 2. Auto-configure your MCP client + inject the background `SKILL.md`
 
 ```powershell
-git clone --branch v1.4.5 --depth 1 https://github.com/ngwddd/icon-control.git
-cd icon-control
+# Pick your client: claude-desktop | claude-code | cursor | antigravity | codex
+icon-control setup --client claude-code --profile background --with-skill
 
-New-Item -ItemType Directory -Path dist -Force | Out-Null
-Invoke-WebRequest -Uri "https://github.com/ngwddd/icon-control/releases/download/v1.4.5/icon_control-1.4.5-py3-none-any.whl" -OutFile ".\dist\icon_control-1.4.5-py3-none-any.whl"
-
-# 需要已安装 Python 3.12 及 Windows Python Launcher。
-$python312 = py -3.12 -c "import sys; print(sys.executable)"
-powershell -File tools\install.ps1 -Python $python312 -Wheel .\dist\icon_control-1.4.5-py3-none-any.whl -RegisterUi
+# Roll back anytime:
+icon-control setup --client claude-code --undo
 ```
 
-默认安装目录为 `%LOCALAPPDATA%\IconControl`。安装器使用独立环境，通过 `current` 目录联接切换版本；软件升级不会沿用旧授权。
-
-### 从源码打包
-
-在需要构建的源码版本中执行：
+### 3. Launch the Control Center & run environment diagnostics
 
 ```powershell
-py -3.12 -m pip install build
-py -3.12 -m build
+icon-control dashboard      # Open Live Control Center v3 (127.0.0.1)
+python doctor.py --fix      # Inspect L1–L4 capabilities & clear stale locks
+icon-control upgrade        # Check latest GitHub release & SHA256
 ```
 
-然后将生成的 wheel 传给 `tools\install.ps1 -Wheel`。构建包包含源码来源信息；未知来源会显示为不可用，不会假定它就是 GitHub 最新提交。
+---
 
-### 回滚
+## Tool Profiles (`ICON_CONTROL_PROFILE`)
 
-```powershell
-powershell -File tools\install.ps1 -Rollback
-```
+Choose the exact tool surface your model needs — fewer schemas mean faster tool selection and up to **85% fewer prompt tokens**:
 
-回滚后重启 MCP、授权桥和原生授权宿主，再由用户重新批准会话。回滚恢复软件环境，不恢复旧授权。
+| Profile | Tools | Ideal For |
+|---|---:|---|
+| `minimal` | **12** | Lightweight daily background control (lowest token footprint, ~85% schema reduction) |
+| `background` | **25** | Recommended default — Win32/UIA/SoM, CDP v2, Office COM, `bg_worker`, Control Center & Seats |
+| `browser` | **8** | Dedicated background Chromium / Shadow DOM / silent upload & download workflows |
+| `full` | **105** | Complete suite including foreground guarded controls, macros, templates, layout memory & datasets |
 
-## 连接 MCP 客户端
+---
 
-### stdio
+## Verified Real-Machine Telemetry
 
-在客户端的 MCP 配置中使用安装环境的 Python。下面的用户名占位符需要替换为真实路径；不要假定客户端会展开 `%LOCALAPPDATA%`：
+Measured on **Windows 11 Home (Build 26300, 2560×1440 @ 1.5x DPI)** using `tools/bg_matrix_probe.py`:
+
+| Scenario | Key Result | Foreground Unchanged | Cursor Drift | Latency |
+|---|---|:---:|:---:|---:|
+| **Win32 + Offline SoM + Park + `read_text`** | 13 SoM marks · `win32_wm_gettext` · `win32_bn_clicked` · DPI 144 (1.5x) | ✅ `true` | ✅ `0 px` | `360.8 ms` |
+| **CDP Chrome (Shadow DOM + `iframe` + Silent Upload)** | Penetrated Shadow/iframe · `DOM.setFileInputFiles` verified · `ΔDOM=true` | ✅ `true` | ✅ `0 px` | `1257.6 ms` |
+| **Persistent `bg_worker` + Control Center v3 API** | Multi-step AST sandbox + Handoff & Config API | ✅ `true` | ✅ `0 px` | `9.2 ms` |
+
+> Static AST tests enforce **zero calls** to `SetCursorPos`, `SendInput`, or `SetForegroundWindow` inside the background engine. Every release passes a **16-step GitHub Actions gate** including byte-for-byte wheel verification, tool-snapshot validation, full regression, official MCP SDK interop, and upgrade/rollback checks.
+
+---
+
+<details>
+<summary><strong>Manual MCP Config, Streamable HTTP, Safety Rules & Source Build</strong></summary>
+
+### Manual `stdio` JSON
 
 ```json
 {
   "mcpServers": {
     "icon-control": {
-      "command": "C:\\Users\\<Windows用户名>\\AppData\\Local\\IconControl\\current\\Scripts\\python.exe",
-      "args": ["-m", "computer_mcp.launcher", "stdio"]
+      "command": "C:\\Users\\<you>\\AppData\\Local\\IconControl\\current\\Scripts\\python.exe",
+      "args": ["-m", "computer_mcp.launcher", "stdio"],
+      "env": {
+        "ICON_CONTROL_POLICY": "local",
+        "ICON_CONTROL_BACKEND": "auto",
+        "ICON_CONTROL_PROFILE": "background"
+      }
     }
   }
 }
 ```
 
-自定义安装目录时，修改 `command` 并设置 `ICON_CONTROL_HOME` 指向实际数据目录。
-
-### HTTP
-
-也支持带 Bearer 认证的官方 Streamable HTTP，默认仅监听本机，端点为 `/mcp`：
+### Streamable HTTP (Loopback + Bearer Auth)
 
 ```powershell
-& "$env:LOCALAPPDATA\IconControl\current\Scripts\python.exe" -m computer_mcp.launcher http --host 127.0.0.1 --port 8000
+icon-control http --host 127.0.0.1 --port 8000
+icon-control client-add --client-name my-agent
 ```
 
-不同客户端应使用独立凭据，通过 `client-add --client-name <名称>` 创建。该命令返回本机凭据文件路径，不授予桌面权限。旧 `/sse` 接口不再提供。
+### Safety & Human Takeover
 
-## 授权与用户接管
+- **Default `local` policy** runs background-first without popups ([Headless Guide](docs/v1.4/HEADLESS.md)).
+- **`human` policy** enables scoped consent dialogs (**Ctrl+Alt+Shift+F9**), session-bound grants, **1-second physical mouse movement takeover**, and **Double-ESC emergency stop** ([Consent Guide](docs/v1.3/CONSENT-USAGE.md)).
 
-以下授权窗口、托盘、热键和人工范围说明适用于 ICON_CONTROL_POLICY=human；默认 local 策略行为见 [Headless 说明](docs/v1.4/HEADLESS.md)。
+### Isolated Installer, Source Build & Rollback
 
-热键 **Ctrl+Alt+Shift+F9** 或托盘图标打开原生授权窗口。DSH 胶囊保留为原生授权入口，不能替代用户在原生界面的批准。
+```powershell
+# Isolated install to %LOCALAPPDATA%\IconControl
+git clone --branch v1.5.3 --depth 1 https://github.com/ngwddd/icon-control.git
+cd icon-control
+py -3.12 -m pip install build
+py -3.12 -m build
+$python312 = py -3.12 -c "import sys; print(sys.executable)"
+powershell -File tools\install.ps1 -Python $python312 -Wheel .\dist\icon_control-1.5.3-py3-none-any.whl -RegisterUi
 
-- 常用范围为 `screen_read`、`input`、`text_entry`；剪贴板、文件操作、窗口关闭与进程启动等需要相应的独立能力。
-- 许可绑定实际 Agent 会话和批准的应用进程身份；同一工作区的新会话也不会自动继承。
-- `screen_read` 涉及屏幕读取；输入操作还会核对目标应用。窗口或进程身份变化时需要重新确认。
-- **物理鼠标持续移动满 1 秒**触发接管；物理点击、滚轮或键盘输入立即触发接管。
-- **双 ESC** 急停；撤销、接管和急停会阻断剩余动作，并清理本进程持有的输入。
-- 通信失败显示状态未知，不能把本地按钮变绿当作后端已授权。
-
-具体行为见 [授权使用说明](docs/v1.3/CONSENT-USAGE.md)。
-
-## 常见调用
-
-以下 JSON 是 MCP 工具的参数，需分别交给对应工具。
-
-### 定点点击：`click`
-
-```json
-{"x": 320, "y": 450, "button": "left"}
+# Instant rollback to previous version
+powershell -File tools\install.ps1 -Rollback
 ```
 
-`x`、`y` 必须同时提供，表示物理屏幕坐标。不提供时点击当前光标位置。定点点击会复核落点进程；页面是否切换仍需后置观察。
-
-### 指定区域滚动：`scroll`
-
-```json
-{"x": 900, "y": 600, "dy": -3, "dx": 0}
-```
-
-`dy > 0` 向上，`dy < 0` 向下；`dx > 0` 向右。每轴为 `[-100, 100]` 内的整数滚轮步数，不能同时为零。省略成对的 `x/y` 时在当前指针处滚动。
-
-### 文字输入：`type`
-
-```json
-{"text": "中文与直引号 \"example\"，以及表情 😀"}
-```
-
-结果中的 `injected_characters`、`text_integrity` 说明提交的事件及工具收到的文本；它们不能证明目标应用已逐字接收。`executed_unverified` 表示操作已执行但应用结果未核实，发送前应核对未发送草稿及标点。
-
-### 页面条件宏：`macro_run`
-
-```json
-{
-  "name": "wechat_moments_guarded",
-  "params": {
-    "target_hwnd": 123456,
-    "main_query": "当前主界面可确认的文字",
-    "moments_content_query": "当前朋友圈内容区可确认的文字"
-  }
-}
-```
-
-示例中的 HWND 和页面文字必须替换为当前观察到的值。宏要求前后均有正向文字或模板特征；历史坐标仅作候选。缺参、空值、遮挡或页面条件失败时停止，不自动重复点击。详见 [微信操作参考](skill/desktop-operator/references/wechat.md)。
-
-## 升级后仍看到旧工具？
-
-重启实际 MCP 工作进程并刷新客户端 `tools/list`。目录联接切换不会替换进程已经加载的 Python 模块。
-
-读取 **当前 MCP 连接**返回的 `control_status.runtime_contract`：
-
-| 字段 | 含义 |
-|---|---|
-| `server_version` | 实际服务端版本 |
-| `tools_sha256` | 当前可见工具定义的指纹 |
-| `tool_count` | 当前可见工具数，可能受允许/禁止名单影响 |
-| `click_input_schema` | 当前服务端的坐标点击参数 |
-| `source_commit` / `source_dirty` | 包内构建来源；没有元数据时为 `null` |
-
-另一个终端运行的 `icon-control check` 只说明那个解释器的安装情况，不能证明 DSH 使用的是同一进程。服务端可以提供诊断，但不能强制所有客户端丢弃旧缓存。
-
-## 开发与验证资料
-
-- [更新日志](CHANGELOG.md)：版本修改记录。
-- [桌面操作技能](skill/desktop-operator/SKILL.md)：观察、执行、页面确认与收尾约定。
-- [v1.4.5 验收交接](docs/v1.4/ACCEPTANCE-v1.4.5.md)：候选版验证范围和待执行项目。
-- [桌面反馈交接](docs/v1.3/DESKTOP-FEEDBACK-HANDOFF.md)：v1.3.8 修改范围及验证归属。
-- [第三方声明](THIRD_PARTY_NOTICES.md) 与 [许可证](LICENSE)。
-
-自动化回归、输入事件提交和真实桌面任务验收是不同层次。具体结论应对应源码提交及其证据，不以历史性能数字或工具返回的 `success` 替代应用状态核对。
-
-## 仓库结构
+### Repository Structure
 
 ```text
-_patched/                 computer_mcp 包源码、执行权限和工具实现
-  zones/                  七个工具分区及分发
-  tool_manifest.json      安装与协议代码共用的工具名称清单
-  runtime_contract.py     运行版本与工具定义诊断
-plugin/                   DSH 授权入口
-macros/                   可复用宏与页面条件点击示例
-recipes/                  应用经验、历史坐标与页面约定
-skill/desktop-operator/   桌面操作技能与应用参考
-programs/                 指令流示例
-tools/                    安装、回滚、构建及验证辅助脚本
-tests/                    回归用例
-docs/                     发布说明、设计和验收资料
+_patched/                 computer_mcp package source, backends & MCP server
+  backends/               L1 bg_window, L2 cdp_backend, causality, seats & focus guard
+  zones/                  7 tool zones & unified dispatch (105 tools)
+  live_preview.py         Live Control Center v3 (bilingual EN/中文, light/dark)
+  setup_clients.py        One-command MCP + SKILL.md configurator
+native/                   Optional WH_CBT thread-level focus guard C source
+skill/desktop-operator/   Built-in agent operational skill & app references
+tools/                    bg_matrix_probe.py, release_gate.py, snapshot_tools.py, install.ps1
+tests/                    Unit, AST safety, MCP SDK interop & v1.5.x regression suites
+docs/                     Release notes (v1.3–v1.5.3), APP-MATRIX & visual assets
 ```
 
-Icon Control 使用 `computer-mcp` 的 MIT 源码，并以完整 Python 包交付；不再通过覆盖宿主 `site-packages` 安装。依赖及归属见第三方声明。
+</details>
 
+---
+
+<br/>
+
+<a id="-简体中文"></a>
+
+# 简体中文
+
+<p>
+  <a href="#english">↑ Back to English</a> ·
+  <a href="README.zh-CN.md">纯中文独立页</a> ·
+  <a href="https://github.com/ngwddd/icon-control/releases/latest">下载 v1.5.3 正式版</a> ·
+  <a href="docs/v1.5/RELEASE-v1.5.3.md">v1.5.3 发布说明</a> ·
+  <a href="docs/v1.5/APP-MATRIX.md">应用兼容矩阵</a>
+</p>
+
+## 为什么选择 Icon Control？
+
+绝大多数桌面 Computer-Use 工具一启动就强行接管你的物理鼠标和窗口焦点——AI 在干活，你只能干瞪眼等它点完。
+
+**Icon Control 是面向 Windows 10/11（家庭版与专业版均开箱即用）的后台优先 Computer Use MCP 服务端。** 它通过 **Win32 / UIA / RichEdit TOM**、**CDP v2（Shadow DOM + iframe + 静默文件上传）**、**Office COM** 与 **隔离席位（Seat）** 四级路由，让 AI 在后台完成阅读、点击、输入、上传文件与多步闭环——**零抢焦点、零鼠标漂移，你的前台工作区 100% 不被打扰。**
+
+### 一眼看懂核心差异
+
+| 核心维度 | **Icon Control v1.5.3** | 传统前台桌控 MCP | 云端沙箱 Computer Use |
+|---|:---:|:---:|:---:|
+| **零抢焦点 & 零鼠标漂移** | ✅ 原生 L1–L3 真后台引擎 | ❌ 强占前台鼠键 | ✅ 远程虚拟机 |
+| **直连本机已登录软件与本地文件** | ✅ 原生客户端、Chrome、Excel/Word | ✅ 本地 | ❌ 需重新登录与上传 |
+| **零云端算力费用与 100% 本地隐私** | ✅ 纯本地执行 | ✅ 纯本地 | ❌ 按时长付费 |
+| **网页静默文件上传（不弹系统文件框）** | ✅ `DOM.setFileInputFiles` | ❌ 弹出阻塞式系统弹窗 | ⚠️ 仅限容器内 |
+| **穿透 Shadow DOM 与同源 `iframe`** | ✅ 递归深度快照 + 紧凑 `ref` | ❌ 盲点 / 仅像素 | ⚠️ 仅像素 |
+| **离线 SoM 视觉标号 + 可插拔视觉大脑** | ✅ UIA + OCR + OpenCV + Gemini / OpenAI-VL | ❌ 极少具备 | ✅ 绑定官方模型 |
+| **动作因果检测与 3 次死循环刹车** | ✅ `verify_change` + `stuck_loop_warning` | ❌ 原地空点死循环 | ⚠️ 依赖 Prompt |
+| **按需裁剪工具档位（省 Token）** | ✅ `minimal`（12 工具）最高省 ~85% Token | ❌ 全量灌入上下文 | — |
+| **内置实时控制台与人工接管（Handoff）** | ✅ 本地可视化控制台 + 暂停 / 急停 / 交接 | ❌ 仅终端日志 | ⚠️ 厂商网页端 |
+
+---
+
+## 六大核心能力
+
+- **L1 零焦点桌面后台引擎（`bg_capture` / `bg_act` / `bg_look`）**
+  - `PrintWindow(PW_RENDERFULLCONTENT)` 离屏抓图 + **黑帧 `RedrawWindow` 自救** + **Per-Monitor DPI（`GetDpiForWindow`）**。
+  - 新增 **`park` / `unpark`** 后台离屏停靠（最小化恢复采用 `SW_SHOWMINNOACTIVE`，全程零激活），让被停靠窗口保持 GPU 正常渲染。
+  - 按钮触发走父窗口 **`WM_COMMAND(BN_CLICKED)`** + `SendMessageTimeoutW(WM_NULL)` 队列同步屏障，彻底消除延迟抢焦；支持 **1 ms 原生 `read_text`** 与 `select_all` / `undo` / `clear` / `copy` / `paste`。
+- **L2 深度网页 CDP v2 与静默文件流（`cdp_act`）**
+  - 一键拉起持久化独立 Profile 浏览器（`action="launch"`），复用登录态。
+  - 递归穿透开放 **Shadow DOM 与同源 `iframe`**，输出极简无障碍引用快照（`snapshot` → `ref="e1"`）。
+  - 后台静默 **`upload_file`**（`DOM.setFileInputFiles`），**绝不弹出 Windows 文件对话框**；支持受控 **`downloads`** 下载目录管理与验证码/登录 **`handoff`** 人工交接。
+- **离线 Set-of-Mark（SoM）+ 可插拔视觉定位大脑**
+  - `bg_look(mode="som")` 纯本地融合 **UIA + WinRT OCR + OpenCV 轮廓**为后台窗口打数字编号，`bg_act(mark_id=7)` 一击直达；亦可透传 `visual_query` 接入 **UI-TARS / Qwen-VL / Ollama** 或 **Google Gemini** 原生视觉定位。
+- **工具档位精简（Tool Profiles）与死循环刹车**
+  - 锁定 **105 工具零膨胀**，通过 `ICON_CONTROL_PROFILE` 按需切换 `minimal`（12）/ `background`（25）/ `browser`（8）/ `full`（105），最高节省 **85%** 工具 Schema Token。
+  - `verify_change=true` 自动比对操作前后画面或 DOM 签名，连续 3 次零变化自动发出 `stuck_loop_warning`，阻止模型原地死循环。
+- **原生 Office COM 直达、持久化 Worker 与隔离席位**
+  - **`office_read` / `office_write`** 通过 COM 零焦点读写 Excel 区域与 Word 段落；**`bg_worker`** 在 AST 安全沙箱内单轮执行多步闭环；**`seat_call`** 编排 Docker / WSL2 / 无头 VM / `CreateDesktopW` 隐藏桌面。
+- **Live Control Center v3 与一键生态集成**
+  - 仅监听 `127.0.0.1` + Bearer Token，提供实时后台画面、虚拟 AI 光标、一键 **Pause / Emergency Stop**、人工接管确认条、**中英双语 & 暗亮主题切换**、客户端配置生成与 30 步动作时间线。
+  - `icon-control setup --profile background --with-skill` 一键配置 Claude Desktop / Claude Code / Cursor / Antigravity / OpenAI Codex 并写入精简 `SKILL.md`；附带 `doctor.py --fix` 自检修复与 `icon-control upgrade` 版本校验。
+
+---
+
+## 30 秒极速上手
+
+> **运行环境：** Windows 10 / 11 x64 · Python 3.12+
+
+```powershell
+# 1. 安装 v1.5.3 正式版
+pip install --upgrade https://github.com/ngwddd/icon-control/releases/download/v1.5.3/icon_control-1.5.3-py3-none-any.whl
+
+# 2. 一键写入 MCP 客户端配置 + 注入精简后台 SKILL.md（支持 --undo 回滚）
+# 可选客户端：claude-desktop | claude-code | cursor | antigravity | codex
+icon-control setup --client claude-code --profile background --with-skill
+
+# 3. 启动可视化控制台 / 一键体检修复 / 检查更新
+icon-control dashboard
+python doctor.py --fix
+icon-control upgrade
+```
+
+---
+
+## 工具档位速查表（`ICON_CONTROL_PROFILE`）
+
+| 档位 | 工具数 | 适用场景 |
+|---|---:|---|
+| `minimal` | **12** | 极致轻量化后台日常任务（最高省 ~85% Schema Token） |
+| `background` | **25** | **推荐默认档** —— 覆盖 Win32/UIA/SoM、CDP v2、Office COM、`bg_worker`、控制台与席位 |
+| `browser` | **8** | 纯网页后台自动化（Shadow DOM、静默上传、受控下载、人工交接） |
+| `full` | **105** | 完整工具集（含受约束前台、页面条件宏、模板匹配、布局记忆与数据采集） |
+
+---
+
+## 真机全场景实测数据
+
+在 **Windows 11 家庭版（Build 26300，2560×1440 @ 1.5x DPI）** 运行 `tools/bg_matrix_probe.py` 实测结果：
+
+| 实测场景 | 核心验证项 | 前台焦点不变 | 物理光标零漂移 | 总耗时 |
+|---|---|:---:|:---:|---:|
+| **Win32 + 离线 SoM + 停靠 + `read_text`** | 13 枚 SoM 标号 · `win32_wm_gettext` · `win32_bn_clicked` · DPI 144 (1.5x) | ✅ `true` | ✅ `0 px` | `360.8 ms` |
+| **CDP Chrome（Shadow DOM + `iframe` + 静默上传）** | 穿透 Shadow/iframe · `DOM.setFileInputFiles` 回读通过 · `ΔDOM=true` | ✅ `true` | ✅ `0 px` | `1257.6 ms` |
+| **持久化 `bg_worker` + Control Center v3 API** | AST 安全沙箱多步闭环 + Handoff 与配置生成接口 | ✅ `true` | ✅ `0 px` | `9.2 ms` |
+
+> 静态 AST 门禁强约束后台引擎**零调用** `SetCursorPos` / `SendInput` / `SetForegroundWindow`；每个正式版均通过 GitHub Actions **16 步自动化发布门禁**（源码与 Wheel 逐字节校验、105 工具快照校验、全量回归、官方 MCP SDK 互操作、安装升级回滚与 `SHA256SUMS.txt` 发布）。
+
+---
+
+<details>
+<summary><strong>展开更多：手动配置、HTTP 模式、安全接管规则与资料索引</strong></summary>
+
+### 常用资料与发布说明
+
+- [v1.5.3 发布说明](docs/v1.5/RELEASE-v1.5.3.md) · [更新日志](CHANGELOG.md) · [应用兼容矩阵](docs/v1.5/APP-MATRIX.md)
+- [无授权模式说明（`ICON_CONTROL_POLICY=local`）](docs/v1.4/HEADLESS.md) · [人工授权与接管说明（`human`）](docs/v1.3/CONSENT-USAGE.md)
+- [桌面操作内置技能](skill/desktop-operator/SKILL.md) · [完整工具清单](_patched/tool_manifest.json)
+- [第三方声明](THIRD_PARTY_NOTICES.md) · [MIT 许可证](LICENSE)
+
+### 升级后仍看到旧工具？
+
+重启正在运行的 MCP 工作进程并刷新客户端 `tools/list`，通过 `control_status.runtime_contract` 核对当前连接的 `server_version`、`tool_count` 与 `tools_sha256`。
+
+</details>
+
+---
+
+<div align="center">
+
+**If Icon Control keeps your cursor free while AI gets work done, consider giving it a ⭐ Star!**  
+**如果 Icon Control 帮你实现了“AI 在后台干活、前台鼠标完全归你”，欢迎点一颗 ⭐ Star 支持！**
+
+<sub>Built with ❤️ on Windows · MIT License · See <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> for upstream attributions.</sub>
+
+</div>

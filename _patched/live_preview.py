@@ -21,74 +21,346 @@ import threading
 import time
 from typing import Any
 
-_HTML = """<!doctype html><html lang="en"><meta charset="utf-8">
+_HTML = """<!doctype html><html lang="en">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("ic-color-scheme")??"light dark";}catch(_){}</script>
 <title>Icon Control v1.5.3 · Background Control Center</title>
 <style>
-  html { color-scheme: dark; background: #0f172a; color: #f1f5f9; font-family: system-ui, sans-serif; }
-  body { margin: 0; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-           padding: 12px 18px; background: #1e293b; border-bottom: 1px solid #334155; }
-  .left, .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #0284c7; color: #fff; }
-  .badge.paused { background: #d97706; }
-  .badge.stopped { background: #dc2626; }
-  button, select { border: 1px solid #475569; background: #334155; color: #f8fafc; padding: 6px 11px;
-                   border-radius: 6px; cursor: pointer; font-size: 12px; }
-  button:hover { background: #475569; }
-  button.warn { border-color: #f59e0b; }
-  button.ok { border-color: #22c55e; background: #166534; }
-  button.danger { border-color: #ef4444; background: #991b1b; }
-  #handoff { display: none; background: #7c2d12; border-bottom: 1px solid #f97316; padding: 10px 18px;
-             align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f7fb, #060913);
+    --bg-elev: light-dark(#ffffff, #0c1222);
+    --bg-soft: light-dark(#eef3f9, #111a2e);
+    --bg-code: light-dark(#f8fafc, #070c18);
+    --border: light-dark(#d8e1ee, #1e2a42);
+    --border-strong: light-dark(#b7c5da, #314364);
+    --text: light-dark(#0f172a, #f1f5f9);
+    --text-muted: light-dark(#475569, #94a3b8);
+    --text-faint: light-dark(#64748b, #64748b);
+    --accent: light-dark(#0284c7, #38bdf8);
+    --accent-bg: light-dark(rgba(2, 132, 199, .10), rgba(56, 189, 248, .14));
+    --ok: light-dark(#059669, #34d399);
+    --ok-bg: light-dark(#ecfdf5, rgba(16, 185, 129, .16));
+    --warn: light-dark(#b45309, #fbbf24);
+    --warn-bg: light-dark(#fffbeb, rgba(245, 158, 11, .16));
+    --danger: light-dark(#dc2626, #f87171);
+    --danger-bg: light-dark(#fef2f2, rgba(239, 68, 68, .18));
+    --dot: light-dark(rgba(100, 116, 139, .16), rgba(148, 163, 184, .12));
+    --shadow: light-dark(0 12px 30px rgba(15, 23, 42, .08), 0 18px 44px rgba(2, 6, 23, .62));
+    --scrollbar-thumb: light-dark(#94a3b8, #334155);
+    --scrollbar-track: light-dark(#e2e8f0, #0b1120);
+  }
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    min-block-size: 100dvb;
+    background:
+      radial-gradient(680px 320px at 8% -5%, light-dark(rgba(14,165,233,.14), rgba(14,165,233,.16)), transparent 65%),
+      radial-gradient(640px 340px at 94% 105%, light-dark(rgba(99,102,241,.12), rgba(99,102,241,.16)), transparent 65%),
+      var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.45;
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    inline-size: 1px !important;
+    block-size: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 20;
+    display: flex;
+    justify-content: space-between;
+    align-items: safe center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-block: 11px;
+    padding-inline: 20px;
+    background: light-dark(rgba(255, 255, 255, .86), rgba(10, 16, 32, .84));
+    backdrop-filter: blur(14px);
+    border-block-end: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
+  .logo-box {
+    inline-size: 34px; block-size: 34px; border-radius: 10px; display: grid; place-items: center; flex: none;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    box-shadow: 0 4px 14px rgba(14, 165, 233, .28);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.02em; }
+  .ver {
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--bg-soft); border: 1px solid var(--border); color: var(--text-muted);
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    background: var(--accent-bg); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .badge::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+  .badge.paused { background: var(--warn-bg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .badge.stopped { background: var(--danger-bg); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, select {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  }
+  button:hover, select:hover { background: var(--bg-soft); border-color: var(--accent); }
+  button:active { transform: translateY(1px); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.warn { border-color: color-mix(in srgb, var(--warn) 65%, var(--border)); color: var(--warn); background: var(--warn-bg); }
+  button.ok { border-color: color-mix(in srgb, var(--ok) 65%, var(--border)); color: var(--ok); background: var(--ok-bg); }
+  button.danger { border-color: color-mix(in srgb, var(--danger) 65%, var(--border)); color: var(--danger); background: var(--danger-bg); }
+  button.ghost { padding-inline: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+
+  #handoff {
+    display: none;
+    background: linear-gradient(90deg, light-dark(#fff7ed, #431407), light-dark(#ffedd5, #7c2d12));
+    border-block-end: 1px solid #f97316;
+    padding: 10px 20px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
   #handoff.active { display: flex; }
-  #meta { font-size: 13px; color: #cbd5e1; }
-  main { display: grid; grid-template-columns: 1fr 340px; gap: 14px; padding: 14px; align-items: start; }
-  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
-  .stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .stage { position: relative; display: inline-block; max-width: 100%; }
-  #frame { max-width: 100%; max-height: calc(100vh - 150px); border-radius: 8px; border: 1px solid #334155; display: block; }
-  #cursor { position: absolute; width: 22px; height: 22px; border-radius: 50%; pointer-events: none;
-            transform: translate(-50%, -50%); border: 3px solid #38bdf8; box-shadow: 0 0 12px #38bdf8;
-            display: none; transition: left 120ms ease, top 120ms ease; }
-  #cursor.type { border-color: #fb923c; box-shadow: 0 0 12px #fb923c; }
-  .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-  .card h2 { margin: 0 0 8px; font-size: 13px; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; }
-  .evt { padding: 7px 8px; border-radius: 6px; background: #0f172a; margin-bottom: 6px; font-size: 12px; border-left: 3px solid #38bdf8; }
-  .evt.fail { border-left-color: #ef4444; }
-  .evt .top { display: flex; justify-content: space-between; color: #e2e8f0; font-weight: 600; }
-  .evt .sub { color: #94a3b8; margin-top: 2px; word-break: break-word; }
-  pre { background: #0f172a; padding: 8px; border-radius: 6px; font-size: 11px; overflow-x: auto; max-height: 150px; margin: 8px 0 0; }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+    gap: 16px;
+    padding: 16px 20px 24px;
+    align-items: start;
+    max-inline-size: 1680px;
+    margin-inline: auto;
+  }
+  @media (max-width: 1020px) { main { grid-template-columns: 1fr; } }
+
+  .stage-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: clip;
+    min-inline-size: 0;
+  }
+  .stage-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg-soft);
+    border-block-end: 1px solid var(--border);
+  }
+  .dots { display: inline-flex; gap: 6px; flex: none; }
+  .dots i { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--border-strong); display: block; }
+  #meta {
+    font-size: 12.5px; color: var(--text-muted); font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-inline-size: 0;
+  }
+  .live-pill {
+    flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px;
+    background: var(--ok-bg); color: var(--ok); font-family: ui-monospace, Consolas, monospace;
+  }
+
+  .stage-wrap {
+    min-block-size: min(68dvb, 560px);
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .stage { position: relative; display: inline-block; max-inline-size: 100%; }
+  #frame {
+    max-inline-size: 100%;
+    max-block-size: calc(100dvb - 185px);
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow);
+    display: block;
+  }
+  .empty-stage {
+    text-align: center; padding: 36px 24px; max-inline-size: 460px; color: var(--text-muted);
+  }
+  .empty-stage strong { display: block; font-size: 15px; color: var(--text); margin-block-end: 6px; }
+  .empty-stage p { margin: 0; font-size: 13px; }
+  .empty-stage code {
+    display: inline-block; margin-block-start: 12px; padding: 6px 10px; border-radius: 8px;
+    background: var(--bg-code); border: 1px solid var(--border); color: var(--accent);
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+  }
+
+  #cursor {
+    position: absolute; inline-size: 24px; block-size: 24px; border-radius: 50%; pointer-events: none;
+    transform: translate(-50%, -50%);
+    border: 2.5px solid #38bdf8;
+    background: rgba(56, 189, 248, .18);
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, .14), 0 0 18px #38bdf8;
+    display: none;
+    transition: left 120ms ease, top 120ms ease;
+  }
+  #cursor.type {
+    border-color: #fb923c;
+    background: rgba(251, 146, 60, .2);
+    box-shadow: 0 0 0 6px rgba(251, 146, 60, .14), 0 0 18px #fb923c;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #cursor, button, select { transition: none; }
+  }
+
+  aside { display: flex; flex-direction: column; gap: 14px; min-inline-size: 0; }
+  .card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-block-end: 10px; }
+  .card h2 {
+    margin: 0; font-size: 12px; font-weight: 800; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: .07em;
+  }
+  .count-chip {
+    font-size: 11px; font-family: ui-monospace, Consolas, monospace; color: var(--text-faint);
+    padding: 1px 7px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--border);
+  }
+  .cfg-row { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
+  .cfg-row select { min-inline-size: 0; inline-size: 100%; }
+
+  .scroller {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+  }
+  @supports not (scrollbar-color: auto) {
+    .scroller { scrollbar-width: auto; }
+    .scroller::-webkit-scrollbar { width: 8px; height: 8px; }
+    .scroller::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+    .scroller::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  }
+
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    padding: 10px 12px;
+    border-radius: 9px;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 11.2px;
+    overflow: auto;
+    max-block-size: 168px;
+    margin: 10px 0 0;
+    color: var(--text);
+  }
+  #timeline {
+    max-block-size: 360px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .empty-tl { font-size: 12.5px; color: var(--text-muted); padding: 8px 2px; }
+  .evt {
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-inline-start: 3px solid var(--accent);
+    font-size: 12px;
+  }
+  .evt.ok { border-inline-start-color: var(--ok); }
+  .evt.fail { border-inline-start-color: var(--danger); }
+  .evt .top {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    color: var(--text); font-weight: 700; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+  }
+  .evt .ms { font-weight: 600; color: var(--text-faint); font-size: 10.5px; flex: none; }
+  .evt .sub { color: var(--text-muted); margin-block-start: 3px; word-break: break-word; font-size: 11.8px; }
 </style>
+</head>
+<body>
 <header>
-  <div class="left">
-    <strong>Icon Control v1.5.3</strong>
+  <div class="brand">
+    <div class="logo-box" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+        <rect x="6" y="3" width="12" height="18" rx="6" stroke="#ffffff" stroke-width="1.9"/>
+        <path d="M12 6.5v4.5" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="18.2" cy="18.2" r="3.6" fill="#34d399" stroke="#0c1222" stroke-width="1.2"/>
+      </svg>
+    </div>
+    <h1>Icon Control</h1>
+    <span class="ver">v1.5.3</span>
     <span id="backend" class="badge">idle</span>
     <span id="pauseBadge" class="badge paused" hidden>PAUSED</span>
     <span id="stopBadge" class="badge stopped" hidden>E-STOP</span>
   </div>
-  <div id="meta">Connecting...</div>
   <div class="controls">
     <button id="togglePause" class="warn" type="button">Pause AI</button>
     <button id="toggleStop" class="danger" type="button">Emergency Stop</button>
     <button id="launchCdp" type="button">Launch BG Browser</button>
+    <button id="langToggle" class="ghost" type="button" aria-label="Switch language">EN / 中文</button>
+    <button id="themeToggle" class="ghost" type="button" aria-label="Toggle color theme">Theme</button>
   </div>
 </header>
-<div id="handoff">
+<div id="handoff" role="alert">
   <span id="handoffText">Human action required</span>
   <button id="completeHandoff" class="ok" type="button">Done, Resume AI</button>
 </div>
 <main>
-  <div class="stage-wrap">
-    <div class="stage">
-      <img id="frame" alt="Background frame" hidden draggable="false">
-      <div id="cursor"></div>
+  <section class="stage-card" aria-label="Background Viewport">
+    <div class="stage-bar">
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div id="meta" aria-live="polite">Connecting...</div>
+      <span class="live-pill" id="livePill">ZERO-FOCUS</span>
     </div>
-  </div>
+    <div class="stage-wrap">
+      <div class="stage">
+        <img id="frame" alt="Live background window frame" hidden draggable="false">
+        <div id="cursor" aria-hidden="true"></div>
+      </div>
+      <div id="emptyStage" class="empty-stage">
+        <strong id="emptyTitle">Waiting for background engine frame...</strong>
+        <p id="emptySub">Run any background tool (bg_look, bg_act, cdp_act) to watch live zero-focus execution here.</p>
+        <code>icon-control setup --profile background --with-skill</code>
+      </div>
+    </div>
+  </section>
   <aside>
-    <div class="card">
-      <h2>MCP Quick Config</h2>
-      <div class="controls">
+    <section class="card">
+      <div class="card-head">
+        <h2 id="cfgHeading">MCP Quick Config</h2>
+        <span class="count-chip" id="cfgSub">stdio / TOML</span>
+      </div>
+      <div class="cfg-row">
+        <label for="clientSel" class="visually-hidden">MCP Client</label>
         <select id="clientSel">
           <option value="claude-desktop">Claude Desktop</option>
           <option value="claude-code">Claude Code</option>
@@ -96,22 +368,37 @@ _HTML = """<!doctype html><html lang="en"><meta charset="utf-8">
           <option value="antigravity">Antigravity</option>
           <option value="codex">OpenAI Codex (TOML)</option>
         </select>
+        <label for="profileSel" class="visually-hidden">Tool Profile</label>
+        <select id="profileSel">
+          <option value="background">background (25)</option>
+          <option value="minimal">minimal (12)</option>
+          <option value="browser">browser (8)</option>
+          <option value="full">full (105)</option>
+        </select>
         <button id="copyCfg" type="button">Copy</button>
       </div>
-      <pre id="cfgSnippet">Loading...</pre>
-    </div>
-    <div class="card">
-      <h2>Action Timeline</h2>
-      <div id="timeline">No actions yet</div>
-    </div>
+      <pre id="cfgSnippet" class="scroller">Loading...</pre>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2 id="tlHeading">Action Timeline</h2>
+        <span class="count-chip" id="tlCount">0 / 30</span>
+      </div>
+      <div id="timeline" class="scroller">No actions yet</div>
+    </section>
   </aside>
 </main>
-<script src="/viewer.js"></script></html>"""
+<script src="/viewer.js"></script>
+</body>
+</html>"""
 
 _SCRIPT = """const token = location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
 const headers = () => ({ Authorization: "Bearer " + token });
 const frame = document.querySelector("#frame");
+const emptyStage = document.querySelector("#emptyStage");
+const emptyTitle = document.querySelector("#emptyTitle");
+const emptySub = document.querySelector("#emptySub");
 const meta = document.querySelector("#meta");
 const badge = document.querySelector("#backend");
 const pauseBadge = document.querySelector("#pauseBadge");
@@ -123,11 +410,106 @@ const handoffBar = document.querySelector("#handoff");
 const handoffText = document.querySelector("#handoffText");
 const completeHandoffBtn = document.querySelector("#completeHandoff");
 const clientSel = document.querySelector("#clientSel");
+const profileSel = document.querySelector("#profileSel");
 const copyCfgBtn = document.querySelector("#copyCfg");
 const cfgSnippet = document.querySelector("#cfgSnippet");
 const timeline = document.querySelector("#timeline");
+const tlCount = document.querySelector("#tlCount");
 const cursor = document.querySelector("#cursor");
-let imageUrl = null, pausedState = false, stoppedState = false;
+const langToggle = document.querySelector("#langToggle");
+const themeToggle = document.querySelector("#themeToggle");
+const cfgHeading = document.querySelector("#cfgHeading");
+const tlHeading = document.querySelector("#tlHeading");
+const livePill = document.querySelector("#livePill");
+const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+
+const I18N = {
+  en: {
+    pause: "Pause AI", resume: "Resume AI", estop: "Emergency Stop", clearStop: "Clear E-Stop",
+    launch: "Launch BG Browser", launching: "Launching...", launchFail: "Launch Failed",
+    handoffPrefix: "Human Handoff: ", handoffFallback: "Complete action then resume",
+    handoffDone: "Done, Resume AI", cfgHeading: "MCP Quick Config", tlHeading: "Action Timeline",
+    copy: "Copy", copied: "Copied!", noActions: "No actions yet", noWindow: "No window yet",
+    stoppedAuth: "Control center stopped or unauthorized", livePill: "ZERO-FOCUS",
+    emptyTitle: "Waiting for background engine frame...",
+    emptySub: "Run any background tool (bg_look, bg_act, cdp_act) to watch live zero-focus execution here.",
+    intent: "Intent: ", action: "Action: ", langBtn: "EN / 中文",
+  },
+  zh: {
+    pause: "暂停 AI", resume: "恢复 AI", estop: "紧急急停", clearStop: "解除急停",
+    launch: "启动后台浏览器", launching: "启动中...", launchFail: "启动失败",
+    handoffPrefix: "人工接管：", handoffFallback: "完成后点击恢复 AI",
+    handoffDone: "已完成，恢复 AI", cfgHeading: "MCP 快速配置", tlHeading: "后台动作时间线",
+    copy: "复制", copied: "已复制!", noActions: "暂无后台动作", noWindow: "尚无后台窗口",
+    stoppedAuth: "控制台已停止或未授权", livePill: "零抢焦模式",
+    emptyTitle: "正在等待后台引擎画面...",
+    emptySub: "调用任意后台工具（bg_look / bg_act / cdp_act）后，此处将实时展示无焦点运行画面与虚拟光标。",
+    intent: "意图：", action: "动作：", langBtn: "中文 / EN",
+  },
+};
+
+let lang = "en";
+try { const saved = localStorage.getItem("ic-lang"); if (saved === "zh" || saved === "en") lang = saved; } catch (_) {}
+let imageUrl = null, pausedState = false, stoppedState = false, lastItems = [], cdpPort = null;
+
+function t(k) { return (I18N[lang] || I18N.en)[k] || k; }
+
+function applyLang() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  cfgHeading.textContent = t("cfgHeading");
+  tlHeading.textContent = t("tlHeading");
+  livePill.textContent = t("livePill");
+  emptyTitle.textContent = t("emptyTitle");
+  emptySub.textContent = t("emptySub");
+  completeHandoffBtn.textContent = t("handoffDone");
+  copyCfgBtn.textContent = t("copy");
+  langToggle.textContent = t("langBtn");
+  toggleBtn.textContent = pausedState ? t("resume") : t("pause");
+  stopBtn.textContent = stoppedState ? t("clearStop") : t("estop");
+  if (!cdpPort) launchCdpBtn.textContent = t("launch");
+  renderTimeline(lastItems);
+}
+
+function systemScheme() {
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function currentScheme() {
+  const c = schemeMeta ? schemeMeta.content : "light dark";
+  return (c === "dark" || c === "light") ? c : systemScheme();
+}
+function updateThemeButton() {
+  const cur = currentScheme();
+  themeToggle.textContent = cur === "dark" ? "☀ Light" : "☾ Dark";
+}
+themeToggle.addEventListener("click", () => {
+  const target = currentScheme() === "dark" ? "light" : "dark";
+  const sys = systemScheme();
+  try {
+    if (target === sys) {
+      localStorage.removeItem("ic-color-scheme");
+      schemeMeta.content = "light dark";
+    } else {
+      localStorage.setItem("ic-color-scheme", target);
+      schemeMeta.content = target;
+    }
+  } catch (_) {
+    schemeMeta.content = target;
+  }
+  updateThemeButton();
+});
+window.addEventListener("storage", (e) => {
+  if (e.key === "ic-color-scheme" && schemeMeta) {
+    schemeMeta.content = e.newValue ?? "light dark";
+    updateThemeButton();
+  }
+});
+langToggle.addEventListener("click", () => {
+  lang = lang === "en" ? "zh" : "en";
+  try { localStorage.setItem("ic-lang", lang); } catch (_) {}
+  applyLang();
+});
+updateThemeButton();
+applyLang();
 
 toggleBtn.addEventListener("click", async () => {
   await fetch(pausedState ? "/resume" : "/pause", { method: "POST", headers: headers() });
@@ -139,33 +521,53 @@ completeHandoffBtn.addEventListener("click", async () => {
   await fetch("/handoff-complete", { method: "POST", headers: headers() });
 });
 launchCdpBtn.addEventListener("click", async () => {
-  launchCdpBtn.textContent = "Launching...";
+  launchCdpBtn.textContent = t("launching");
   const r = await fetch("/launch-cdp", { method: "POST", headers: headers() });
   const d = await r.json();
-  launchCdpBtn.textContent = d.ok ? `Browser :${d.port}` : "Launch Failed";
+  if (d.ok) { cdpPort = d.port; launchCdpBtn.textContent = `CDP :${d.port}`; }
+  else { launchCdpBtn.textContent = t("launchFail"); }
 });
 async function loadSnippet() {
   try {
-    const r = await fetch("/config-snippet?client=" + encodeURIComponent(clientSel.value), { headers: headers() });
+    const q = "client=" + encodeURIComponent(clientSel.value) + "&profile=" + encodeURIComponent(profileSel.value);
+    const r = await fetch("/config-snippet?" + q, { headers: headers() });
     if (r.ok) { const d = await r.json(); cfgSnippet.textContent = d.snippet || ""; }
   } catch (_) {}
 }
 clientSel.addEventListener("change", loadSnippet);
+profileSel.addEventListener("change", loadSnippet);
 copyCfgBtn.addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(cfgSnippet.textContent); copyCfgBtn.textContent = "Copied!"; setTimeout(() => copyCfgBtn.textContent = "Copy", 1200); } catch (_) {}
+  try {
+    await navigator.clipboard.writeText(cfgSnippet.textContent);
+    copyCfgBtn.textContent = t("copied");
+    setTimeout(() => copyCfgBtn.textContent = t("copy"), 1200);
+  } catch (_) {}
 });
 loadSnippet();
 
 function renderTimeline(items) {
-  if (!items || !items.length) { timeline.textContent = "No actions yet"; return; }
+  lastItems = Array.isArray(items) ? items : [];
+  tlCount.textContent = `${lastItems.length} / 30`;
+  if (!lastItems.length) {
+    timeline.innerHTML = `<div class="empty-tl">${t("noActions")}</div>`;
+    return;
+  }
   timeline.innerHTML = "";
-  for (const item of items.slice().reverse()) {
+  for (const item of lastItems.slice().reverse()) {
     const div = document.createElement("div");
     const bad = item.outcome && item.outcome !== "ok" && item.outcome !== "verified_success";
-    div.className = "evt" + (bad ? " fail" : "");
+    div.className = "evt " + (bad ? "fail" : "ok");
     const top = document.createElement("div");
     top.className = "top";
-    top.textContent = `[${item.backend || "?"}] ${item.action || ""}` + (item.elapsed_ms ? ` (${item.elapsed_ms}ms)` : "");
+    const left = document.createElement("span");
+    left.textContent = `[${item.backend || "?"}] ${item.action || ""}`;
+    top.appendChild(left);
+    if (item.elapsed_ms != null) {
+      const ms = document.createElement("span");
+      ms.className = "ms";
+      ms.textContent = `${item.elapsed_ms}ms`;
+      top.appendChild(ms);
+    }
     const sub = document.createElement("div");
     sub.className = "sub";
     sub.textContent = [item.title, item.intent, item.outcome].filter(Boolean).join(" · ");
@@ -180,8 +582,9 @@ async function tick() {
   try {
     const stResp = await fetch("/state", { headers: headers(), cache: "no-store" });
     if (stResp.status === 401 || stResp.status === 410) {
-      meta.textContent = "Control center stopped or unauthorized";
+      meta.textContent = t("stoppedAuth");
       frame.hidden = true;
+      emptyStage.hidden = false;
       return;
     }
     if (stResp.ok) {
@@ -190,20 +593,20 @@ async function tick() {
       stoppedState = Boolean(st.emergency_stopped);
       pauseBadge.hidden = !pausedState;
       stopBadge.hidden = !stoppedState;
-      toggleBtn.textContent = pausedState ? "Resume AI" : "Pause AI";
+      toggleBtn.textContent = pausedState ? t("resume") : t("pause");
       toggleBtn.className = pausedState ? "ok" : "warn";
-      stopBtn.textContent = stoppedState ? "Clear E-Stop" : "Emergency Stop";
+      stopBtn.textContent = stoppedState ? t("clearStop") : t("estop");
       stopBtn.className = stoppedState ? "ok" : "danger";
       if (st.handoff && st.handoff.active) {
         handoffBar.className = "active";
-        handoffText.textContent = "Human Handoff: " + (st.handoff.reason || "Complete action then resume");
+        handoffText.textContent = t("handoffPrefix") + (st.handoff.reason || t("handoffFallback"));
       } else {
         handoffBar.className = "";
       }
       badge.textContent = st.backend || "idle";
-      const parts = [st.title || "No window yet"];
-      if (st.intent) parts.push("Intent: " + st.intent);
-      if (st.last_action) parts.push("Action: " + st.last_action);
+      const parts = [st.title || t("noWindow")];
+      if (st.intent) parts.push(t("intent") + st.intent);
+      if (st.last_action) parts.push(t("action") + st.last_action);
       meta.textContent = parts.join(" · ");
       renderTimeline(st.timeline || []);
       if (st.cursor && st.width && st.height && typeof st.cursor.x === "number") {
@@ -222,6 +625,7 @@ async function tick() {
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       imageUrl = next;
       frame.hidden = false;
+      emptyStage.hidden = true;
     }
   } catch (_) {}
   setTimeout(tick, 300);
@@ -378,9 +782,13 @@ class _Handler(BaseHTTPRequestHandler):
 
             qs = urlparse.parse_qs(urlparse.urlparse(self.path).query)
             client = (qs.get("client") or ["claude-desktop"])[0]
+            profile = (qs.get("profile") or ["full"])[0]
             try:
-                snippet = setup_clients.render_client_snippet(client)
-                body = json.dumps({"ok": True, "client": client, "snippet": snippet}, ensure_ascii=False).encode("utf-8")
+                snippet = setup_clients.render_client_snippet(client, profile=profile)
+                body = json.dumps(
+                    {"ok": True, "client": client, "profile": profile, "snippet": snippet},
+                    ensure_ascii=False,
+                ).encode("utf-8")
             except Exception as exc:
                 body = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
             self._send(200, body, "application/json")

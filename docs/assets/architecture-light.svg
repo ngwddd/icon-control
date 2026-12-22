@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="Icon Control Four-Tier Background-First Architecture">
+  <defs>
+    <linearGradient id="archBgL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2ff"/>
+    </linearGradient>
+    <linearGradient id="coreBarL" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="50%" stop-color="#e0e7ff"/>
+      <stop offset="100%" stop-color="#f3e8ff"/>
+    </linearGradient>
+    <linearGradient id="coreStrokeL" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="50%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#9333ea"/>
+    </linearGradient>
+    <pattern id="archDotsL" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.9" fill="#64748b" fill-opacity="0.16"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="538" rx="20" fill="url(#archBgL)" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1198" height="538" rx="20" fill="url(#archDotsL)"/>
+
+  <text x="600" y="34" text-anchor="middle" fill="#475569" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="12" font-weight="700" letter-spacing="1.6">ICON CONTROL v1.5.3 · FOUR-TIER BACKGROUND-FIRST ARCHITECTURE</text>
+
+  <!-- Row 1: MCP Clients -->
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif">
+    <g transform="translate(44, 52)">
+      <rect width="210" height="56" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="105" y="25" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">Claude Desktop</text>
+      <text x="105" y="43" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Consolas, monospace" font-size="10.5">stdio · setup</text>
+    </g>
+    <g transform="translate(269, 52)">
+      <rect width="210" height="56" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="105" y="25" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">Claude Code</text>
+      <text x="105" y="43" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Consolas, monospace" font-size="10.5">MCP + SKILL.md</text>
+    </g>
+    <g transform="translate(494, 52)">
+      <rect width="210" height="56" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="105" y="25" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">Cursor</text>
+      <text x="105" y="43" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Consolas, monospace" font-size="10.5">MCP + SKILL.md</text>
+    </g>
+    <g transform="translate(719, 52)">
+      <rect width="210" height="56" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="105" y="25" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">Antigravity</text>
+      <text x="105" y="43" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Consolas, monospace" font-size="10.5">MCP + SKILL.md</text>
+    </g>
+    <g transform="translate(944, 52)">
+      <rect width="212" height="56" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="106" y="25" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">OpenAI Codex</text>
+      <text x="106" y="43" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Consolas, monospace" font-size="10.5">TOML + SKILL.md</text>
+    </g>
+  </g>
+
+  <g stroke="#0284c7" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="4 3">
+    <line x1="149" y1="108" x2="149" y2="134"/>
+    <line x1="374" y1="108" x2="374" y2="134"/>
+    <line x1="599" y1="108" x2="599" y2="134"/>
+    <line x1="824" y1="108" x2="824" y2="134"/>
+    <line x1="1050" y1="108" x2="1050" y2="134"/>
+  </g>
+
+  <!-- Row 2: Core -->
+  <rect x="44" y="136" width="1112" height="100" rx="14" fill="url(#coreBarL)" stroke="url(#coreStrokeL)" stroke-width="1.5"/>
+  <text x="64" y="159" fill="#0369a1" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="0.8">MCP ROUTER · INTELLIGENCE &amp; SAFETY CORE (STDIO / STREAMABLE HTTP)</text>
+
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif">
+    <g transform="translate(62, 170)">
+      <rect width="258" height="54" rx="9" fill="#ffffff" stroke="#bae6fd"/>
+      <text x="14" y="22" fill="#0f172a" font-size="12.5" font-weight="700">Tool Profiles (-85% Tokens)</text>
+      <text x="14" y="41" fill="#475569" font-family="ui-monospace, Consolas, monospace" font-size="10.5">minimal 12 · bg 25 · web 8 · full 105</text>
+    </g>
+    <g transform="translate(334, 170)">
+      <rect width="258" height="54" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+      <text x="14" y="22" fill="#0f172a" font-size="12.5" font-weight="700">Causality &amp; Loop Brake</text>
+      <text x="14" y="41" fill="#475569" font-family="ui-monospace, Consolas, monospace" font-size="10.5">verify_change · 3x stuck alert</text>
+    </g>
+    <g transform="translate(606, 170)">
+      <rect width="258" height="54" rx="9" fill="#ffffff" stroke="#e9d5ff"/>
+      <text x="14" y="22" fill="#0f172a" font-size="12.5" font-weight="700">Offline SoM + Pluggable VLM</text>
+      <text x="14" y="41" fill="#475569" font-family="ui-monospace, Consolas, monospace" font-size="10.5">UIA + OCR + OpenCV · Gemini / VL</text>
+    </g>
+    <g transform="translate(878, 170)">
+      <rect width="260" height="54" rx="9" fill="#ffffff" stroke="#a7f3d0"/>
+      <text x="14" y="22" fill="#0f172a" font-size="12.5" font-weight="700">Zero-Focus Safety Gate</text>
+      <text x="14" y="41" fill="#475569" font-family="ui-monospace, Consolas, monospace" font-size="10.5">No-Raise · Lock · AST Zero-Input</text>
+    </g>
+  </g>
+
+  <g stroke-width="1.8">
+    <line x1="177" y1="236" x2="177" y2="262" stroke="#0284c7"/>
+    <line x1="459" y1="236" x2="459" y2="262" stroke="#4f46e5"/>
+    <line x1="741" y1="236" x2="741" y2="262" stroke="#9333ea"/>
+    <line x1="1023" y1="236" x2="1023" y2="262" stroke="#d97706"/>
+  </g>
+
+  <!-- L1 -->
+  <g transform="translate(44, 264)">
+    <rect width="266" height="172" rx="14" fill="#ffffff" stroke="#38bdf8" stroke-width="1.4"/>
+    <rect width="266" height="5" rx="2.5" fill="#0284c7"/>
+    <rect x="16" y="18" width="44" height="22" rx="6" fill="#e0f2fe" stroke="#38bdf8"/>
+    <text x="38" y="33" text-anchor="middle" fill="#0369a1" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="800">L1</text>
+    <text x="70" y="34" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700">Win32 / UIA / TOM</text>
+    <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#334155">
+      <text x="18" y="68">› PrintWindow + Black-Frame Rescue</text>
+      <text x="18" y="92">› Park / Unpark Off-Screen Mode</text>
+      <text x="18" y="116">› WM_COMMAND Zero-Focus Click</text>
+      <text x="18" y="140">› 1 ms read_text &amp; Per-Monitor DPI</text>
+    </g>
+    <text x="18" y="161" fill="#0284c7" font-family="ui-monospace, Consolas, monospace" font-size="10" font-weight="700">PRIORITY 1 · WIN10/11 HOME &amp; PRO</text>
+  </g>
+
+  <!-- L2 -->
+  <g transform="translate(326, 264)">
+    <rect width="266" height="172" rx="14" fill="#ffffff" stroke="#818cf8" stroke-width="1.4"/>
+    <rect width="266" height="5" rx="2.5" fill="#4f46e5"/>
+    <rect x="16" y="18" width="44" height="22" rx="6" fill="#e0e7ff" stroke="#818cf8"/>
+    <text x="38" y="33" text-anchor="middle" fill="#3730a3" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="800">L2</text>
+    <text x="70" y="34" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700">CDP v2 &amp; Office COM</text>
+    <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#334155">
+      <text x="18" y="68">› Shadow DOM &amp; Same-Origin iframe</text>
+      <text x="18" y="92">› Silent Upload (No OS File Box)</text>
+      <text x="18" y="116">› Persistent Profile &amp; Downloads</text>
+      <text x="18" y="140">› Excel / Word Zero-Focus COM</text>
+    </g>
+    <text x="18" y="161" fill="#4f46e5" font-family="ui-monospace, Consolas, monospace" font-size="10" font-weight="700">PRIORITY 2 · CHROME / EDGE / OFFICE</text>
+  </g>
+
+  <!-- L3 -->
+  <g transform="translate(608, 264)">
+    <rect width="266" height="172" rx="14" fill="#ffffff" stroke="#c084fc" stroke-width="1.4"/>
+    <rect width="266" height="5" rx="2.5" fill="#9333ea"/>
+    <rect x="16" y="18" width="44" height="22" rx="6" fill="#f3e8ff" stroke="#c084fc"/>
+    <text x="38" y="33" text-anchor="middle" fill="#6b21a8" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="800">L3</text>
+    <text x="70" y="34" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700">Isolated Seat Sandbox</text>
+    <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#334155">
+      <text x="18" y="68">› Docker / WSL2 / Headless VM</text>
+      <text x="18" y="92">› CreateDesktopW Hidden Desktop</text>
+      <text x="18" y="116">› Persistent bg_worker AST Loop</text>
+      <text x="18" y="140">› Multi-Seat Parallel Orchestration</text>
+    </g>
+    <text x="18" y="161" fill="#7e22ce" font-family="ui-monospace, Consolas, monospace" font-size="10" font-weight="700">PRIORITY 3 · FULL ISOLATION SEATS</text>
+  </g>
+
+  <!-- L4 -->
+  <g transform="translate(890, 264)">
+    <rect width="266" height="172" rx="14" fill="#ffffff" stroke="#fbbf24" stroke-width="1.4"/>
+    <rect width="266" height="5" rx="2.5" fill="#d97706"/>
+    <rect x="16" y="18" width="44" height="22" rx="6" fill="#fef3c7" stroke="#fbbf24"/>
+    <text x="38" y="33" text-anchor="middle" fill="#92400e" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="800">L4</text>
+    <text x="70" y="34" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700">Guarded Foreground</text>
+    <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#334155">
+      <text x="18" y="68">› Honest background_unavailable</text>
+      <text x="18" y="92">› 1 s Physical Mouse Takeover</text>
+      <text x="18" y="116">› Double-ESC Instant E-Stop</text>
+      <text x="18" y="140">› Scoped Consent &amp; Verification</text>
+    </g>
+    <text x="18" y="161" fill="#b45309" font-family="ui-monospace, Consolas, monospace" font-size="10" font-weight="700">FALLBACK · EXPLICIT OPT-IN ONLY</text>
+  </g>
+
+  <!-- Row 4 -->
+  <rect x="44" y="456" width="1112" height="58" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <circle cx="70" cy="485" r="5" fill="#10b981"/>
+  <text x="86" y="489" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700">Live Control Center v3</text>
+  <text x="260" y="489" fill="#475569" font-family="ui-monospace, Consolas, monospace" font-size="11.5">127.0.0.1 · Bearer Token · Virtual AI Cursor · Pause / E-Stop · Human Handoff · Action Timeline · doctor --fix</text>
+</svg>
